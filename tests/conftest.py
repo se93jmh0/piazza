@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,15 +22,15 @@ def session_frobbers():
     return []
 
 
-# @pytest.fixture
+@pytest.fixture
 def fake_time():
     """TODO."""
 
-    return datetime.strptime("2026-11-24T22:47:30Z", "%Y-%m-%dT%H:%M:%S%z")
+    return [datetime.now(timezone.utc)]
 
 
 @pytest.fixture
-def client(tmp_path, session_frobbers):
+def client(tmp_path, session_frobbers, fake_time):
     """Use this fixture for FastAPI integration tests that use a temporary,
     throwaway, database."""
 
@@ -46,8 +46,11 @@ def client(tmp_path, session_frobbers):
                 frob(session)
             yield session
 
+    def override_whatevs():
+        return fake_time[0]
+
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_current_time] = fake_time
+    app.dependency_overrides[get_current_time] = override_whatevs
     try:
         with TestClient(app) as test_client:
             yield test_client

@@ -1,13 +1,11 @@
 """Piazza's discussions-related Pydantic-based API schemas."""
 
 from datetime import datetime
-from typing import Annotated, Any
 
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
-    SkipValidation,
+    ValidationInfo,
     model_validator,
 )
 from typing_extensions import Self
@@ -33,17 +31,18 @@ class DiscussionPost(BaseModel):
     title: str
     body: str
     expires_at: datetime
-    status: Annotated[str, SkipValidation]
     topics: list[str] = Field(validation_alias="topic_names")
     comments: list[DiscussionPostComment]
     likes: int
     dislikes: int
+    status: str
 
-    @model_validator(mode="after")
-    # pyrefly: ignore
-    def noop_validation(self) -> Self:
+    @model_validator(mode="before")
+    def extract_status_from_context(self, info: ValidationInfo) -> Self:
         """TODO."""
-        print("hi")
+        # pyrefly: ignore
+        if isinstance(info.context, dict):
+            self.status = info.context["status"]
         return self
 
 

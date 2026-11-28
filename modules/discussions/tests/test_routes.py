@@ -4,10 +4,13 @@ from unittest.mock import Mock
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tests.conftest import client, session_frobbers
+from tests.conftest import client, fake_time, session_frobbers
 
 
-def test_create_discussion_post(client):
+def test_create_discussion_post(client, fake_time):
+    fake_time[0] = datetime.strptime(
+        "2026-11-14T15:42:37.999999Z", "%Y-%m-%dT%H:%M:%S.%f%z"
+    )
     response = client.post(
         "/auth/register",
         json={"email": "user@example.com", "password": "hunter2"},
@@ -20,7 +23,6 @@ def test_create_discussion_post(client):
     assert response.status_code == 200
     token = response.json()["access_token"]
 
-    before_post = datetime.now(timezone.utc)
     response = client.post(
         "/posts",
         headers={"Authorization": f"Bearer {token}"},
@@ -36,10 +38,7 @@ def test_create_discussion_post(client):
     post = response.json()
     assert post["id"] >= 0
     assert post["author"] == "user@example.com"
-    assert (
-        datetime.strptime(post["created_at"], "%Y-%m-%dT%H:%M:%S.%f%z")
-        >= before_post
-    )
+    assert post["created_at"] == "2026-11-14T15:42:37.999999Z"
     assert post["title"] == "foo"
     assert post["body"] == "bar"
     assert post["expires_at"] == "2026-11-14T15:42:38Z"
@@ -105,7 +104,6 @@ def test_create_discussion_post_encounters_SQLAlchemyError(
 
     session_frobbers.append(commit_throws_SQLAlchemyError)
 
-    before_post = datetime.now(timezone.utc)
     response = client.post(
         "/posts",
         headers={"Authorization": f"Bearer {token}"},

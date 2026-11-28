@@ -43,7 +43,7 @@ def create_discussion_post(
 
     db_post = models.DiscussionPost(
         author_id=current_user.id,
-        created_at=datetime.now(timezone.utc),
+        created_at=current_time,
         title=post.title,
         body=post.body,
         expires_at=post.expires_at,
@@ -64,13 +64,9 @@ def create_discussion_post(
     db_post.created_at = db_post.created_at.astimezone(timezone.utc)
     db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
 
-    response = schemas.DiscussionPost.model_validate(
-        db_post, from_attributes=True
+    return schemas.DiscussionPost.model_validate(
+        db_post, from_attributes=True, context={"status": "Live"}
     )
-    response.status = "Live"
-    return response
-
-    # return db_post
 
 
 @router.post(
