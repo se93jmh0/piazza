@@ -10,6 +10,8 @@ from pydantic import (
 )
 from typing_extensions import Self
 
+from . import models
+
 
 class DiscussionPostCreate(BaseModel):
     """Create a discussion post."""
@@ -22,8 +24,6 @@ class DiscussionPostCreate(BaseModel):
 
 class DiscussionPost(BaseModel):
     """A discussion post."""
-
-    # model_config = ConfigDict(from_attributes=True)
 
     id: int
     author: str
@@ -38,12 +38,24 @@ class DiscussionPost(BaseModel):
     status: str
 
     @model_validator(mode="before")
-    def extract_status_from_context(self, info: ValidationInfo) -> Self:
+    def calculate_status(self, info: ValidationInfo) -> Self:
         """TODO."""
-        # pyrefly: ignore
-        if isinstance(info.context, dict):
-            self.status = info.context["status"]
+        if isinstance(info.context, datetime):
+            self.status = (
+                "Live" if self.expires_at > info.context else "Expired"
+            )
         return self
+
+    @classmethod
+    def create_from_db_model(
+        cls, db_model: models.DiscussionPost, current_time: datetime
+    ) -> DiscussionPost:
+        """TODO."""
+        return cls.model_validate(
+            db_model,
+            from_attributes=True,
+            context=current_time,
+        )
 
 
 class DiscussionPostCommentAdd(BaseModel):

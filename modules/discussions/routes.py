@@ -64,9 +64,7 @@ def create_discussion_post(
     db_post.created_at = db_post.created_at.astimezone(timezone.utc)
     db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
 
-    return schemas.DiscussionPost.model_validate(
-        db_post, from_attributes=True, context={"status": "Live"}
-    )
+    return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
 
 @router.post(
@@ -79,6 +77,7 @@ def add_discussion_post_comment(
     comment: schemas.DiscussionPostCommentAdd,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPostComment:
     """Add a comment on a discussion post."""
 
@@ -90,7 +89,7 @@ def add_discussion_post_comment(
 
     db_comment = models.DiscussionPostComment(
         author_id=current_user.id,
-        created_at=datetime.now(timezone.utc),
+        created_at=current_time,
         post_id=post_id,
         body=comment.body,
     )
@@ -165,6 +164,7 @@ def get_discussion_post(
     post_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPost:
     """Get a discussion post."""
 
@@ -181,7 +181,7 @@ def get_discussion_post(
     db_post.created_at = db_post.created_at.astimezone(timezone.utc)
     db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
 
-    return db_post
+    return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
 
 @router.get("/posts", response_model=list[schemas.DiscussionPost])
@@ -226,5 +226,7 @@ def get_discussion_posts(
         db_post.created_at = db_post.created_at.astimezone(timezone.utc)
         db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
 
-    # pyrefly: ignore
-    return db_posts
+    return [
+        schemas.DiscussionPost.create_from_db_model(db_post, current_time)
+        for db_post in db_posts
+    ]

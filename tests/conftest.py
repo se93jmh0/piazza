@@ -26,7 +26,14 @@ def session_frobbers():
 def fake_time():
     """TODO."""
 
-    return [datetime.now(timezone.utc)]
+    class FakeTime:
+        def __init__(self):
+            self.time = datetime.now(timezone.utc)
+
+        def set(self, time: str):
+            self.time = datetime.strptime(time, "%Y-%m-%dT%H:%M:%S%z")
+
+    return FakeTime()
 
 
 @pytest.fixture
@@ -46,11 +53,11 @@ def client(tmp_path, session_frobbers, fake_time):
                 frob(session)
             yield session
 
-    def override_whatevs():
-        return fake_time[0]
+    def override_current_time():
+        return fake_time.time
 
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_current_time] = override_whatevs
+    app.dependency_overrides[get_current_time] = override_current_time
     try:
         with TestClient(app) as test_client:
             yield test_client
