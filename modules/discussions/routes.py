@@ -213,7 +213,7 @@ def get_discussion_posts(
                 )
             else:
                 raise HTTPException(
-                    status_code=500, detail=f"Invalid status: '{status}'"
+                    status_code=422, detail=f"Invalid status: '{status}'"
                 )
 
         db_posts = db.scalars(statement).all()

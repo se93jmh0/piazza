@@ -1,6 +1,7 @@
 """Piazza's discussions-related Pydantic-based API schemas."""
 
 from datetime import datetime
+from typing import cast
 
 from pydantic import (
     BaseModel,
@@ -40,10 +41,11 @@ class DiscussionPost(BaseModel):
     @model_validator(mode="before")
     def calculate_status(self, info: ValidationInfo) -> Self:
         """TODO."""
-        if isinstance(info.context, datetime):
-            self.status = (
-                "Live" if self.expires_at > info.context else "Expired"
-            )
+        self.status = (
+            "Live"
+            if self.expires_at > cast(datetime, info.context)
+            else "Expired"
+        )
         return self
 
     @classmethod
