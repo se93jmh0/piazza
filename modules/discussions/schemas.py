@@ -1,8 +1,17 @@
 """Piazza's discussions-related Pydantic-based API schemas."""
 
 from datetime import datetime
+from typing import cast
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationInfo,
+    model_validator,
+)
+from typing_extensions import Self
+
+from . import models
 
 
 class DiscussionPostCreate(BaseModel):
@@ -27,6 +36,28 @@ class DiscussionPost(BaseModel):
     comments: list[DiscussionPostComment]
     likes: int
     dislikes: int
+    status: str
+
+    @model_validator(mode="before")
+    def calculate_status(self, info: ValidationInfo) -> Self:
+        """Calculate the status of a discussion post based on its expiry."""
+        self.status = (
+            "Live"
+            if self.expires_at > cast(datetime, info.context)
+            else "Expired"
+        )
+        return self
+
+    @classmethod
+    def create_from_db_model(
+        cls, db_model: models.DiscussionPost, current_time: datetime
+    ) -> DiscussionPost:
+        """Convert an SQLAlchemy DiscussionPost object to a Pydantic one."""
+        return cls.model_validate(
+            db_model,
+            from_attributes=True,
+            context=current_time,
+        )
 
 
 class DiscussionPostCommentAdd(BaseModel):

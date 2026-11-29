@@ -14,6 +14,7 @@ from security import get_current_user
 
 from . import models, schemas
 from .topics_registry import TopicsRegistry
+from .utils import get_current_time
 
 router = APIRouter()
 
@@ -27,6 +28,7 @@ def create_discussion_post(
     post: schemas.DiscussionPostCreate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPost:
     """Create a discussion post."""
 
@@ -41,7 +43,7 @@ def create_discussion_post(
 
     db_post = models.DiscussionPost(
         author_id=current_user.id,
-        created_at=datetime.now(timezone.utc),
+        created_at=current_time,
         title=post.title,
         body=post.body,
         expires_at=post.expires_at,
@@ -62,7 +64,7 @@ def create_discussion_post(
     db_post.created_at = db_post.created_at.astimezone(timezone.utc)
     db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
 
-    return db_post
+    return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
 
 @router.post(
@@ -75,6 +77,7 @@ def add_discussion_post_comment(
     comment: schemas.DiscussionPostCommentAdd,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPostComment:
     """Add a comment on a discussion post."""
 
@@ -86,7 +89,7 @@ def add_discussion_post_comment(
 
     db_comment = models.DiscussionPostComment(
         author_id=current_user.id,
-        created_at=datetime.now(timezone.utc),
+        created_at=current_time,
         post_id=post_id,
         body=comment.body,
     )
@@ -161,6 +164,7 @@ def get_discussion_post(
     post_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPost:
     """Get a discussion post."""
 
@@ -177,14 +181,16 @@ def get_discussion_post(
     db_post.created_at = db_post.created_at.astimezone(timezone.utc)
     db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
 
-    return db_post
+    return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
 
 @router.get("/posts", response_model=list[schemas.DiscussionPost])
 def get_discussion_posts(
     topic: str = "",
+    status: str = "",
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> list[schemas.DiscussionPost]:
     """Get discussion posts."""
 
@@ -196,15 +202,31 @@ def get_discussion_posts(
                 .join(models.DiscussionPostTopic.topic)
                 .where(models.DiscussionTopic.name == topic)
             )
+        if status:
+            if status == "Live":
+                statement = statement.where(
+                    models.DiscussionPost.expires_at > current_time
+                )
+            elif status == "Expired":
+                statement = statement.where(
+                    models.DiscussionPost.expires_at <= current_time
+                )
+            else:
+                raise HTTPException(
+                    status_code=422, detail=f"Invalid status: '{status}'"
+                )
+
         db_posts = db.scalars(statement).all()
 
     except SQLAlchemyError as err:
         raise HTTPException(status_code=500, detail=str(err))
 
+    posts = []
     for db_post in db_posts:
         # Unfortunately TZ info is lost.  For reasons.
         db_post.created_at = db_post.created_at.astimezone(timezone.utc)
         db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
-
-    # pyrefly: ignore
-    return db_posts
+        posts.append(
+            schemas.DiscussionPost.create_from_db_model(db_post, current_time)
+        )
+    return posts

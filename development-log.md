@@ -160,3 +160,19 @@ in SQLAlchemy's `DiscussionPost`, and use a `validation_alias` in Pydantic's
 ### AI
 
 Not used.
+
+
+## 2026-11-29
+
+Added support for a discussion post having an explicit status (Live or Expired),
+and modified the `/posts` endpoint to enable querying by said status.
+
+Two fun things here:
+ * Introduced a new dependency injection point in the form of
+   `get_current_time` for unit-testing purposes.
+ * Utilized Pydantic's validation context mechanism to communicate the current
+   time alongside the SQLAlchemy model object.
+
+### AI
+
+Not used.
