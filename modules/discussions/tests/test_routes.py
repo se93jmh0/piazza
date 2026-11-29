@@ -4,7 +4,12 @@ from unittest.mock import Mock
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tests.conftest import client, fake_time, session_frobbers
+from tests.conftest import (
+    client,
+    fake_time,
+    override_piazza_db_dir,
+    session_frobbers,
+)
 
 
 def test_create_discussion_post(client, fake_time):
@@ -768,3 +773,89 @@ def test_get_discussion_posts_with_invalid_status(client, fake_time):
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Invalid status: 'Draft'"
+
+
+def test_get_most_active_discussion_post(client, fake_time):
+    fake_time.set("2026-11-29T22:37:58Z")
+    response = client.post(
+        "/auth/register",
+        json={"email": "user@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "user@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
+    response = client.post(
+        "/posts",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "title": "Tech Post 0",
+            "body": "Lorem ipsum",
+            "expires_at": "2026-11-29T22:37:59Z",
+            "topics": ["Tech"],
+        },
+    )
+    assert response.status_code == 201
+    post_id = response.json()["id"]
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+    response = client.post(
+        "/posts",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "title": "Tech Post 1",
+            "body": "Lorem ipsum",
+            "expires_at": "2026-11-29T22:37:59Z",
+            "topics": ["Tech"],
+        },
+    )
+    assert response.status_code == 201
+    post_id = response.json()["id"]
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"value": "dislike"},
+    )
+    assert response.status_code == 200
+    most_active_post_id = post_id
+    response = client.post(
+        "/posts",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "title": "Tech Post 2",
+            "body": "Lorem ipsum",
+            "expires_at": "2026-11-29T22:37:59Z",
+            "topics": ["Tech"],
+        },
+    )
+    assert response.status_code == 201
+    post_id = response.json()["id"]
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"value": "dislike"},
+    )
+    assert response.status_code == 200
+
+    response = client.get(
+        f"/topics/Tech/most-active",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    posts = response.json()
+    assert len(posts) == 1
+    assert posts[0]["id"] == most_active_post_id

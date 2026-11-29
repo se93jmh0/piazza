@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,15 @@ from application import create_app
 from database import create_sqlite_engine, get_db
 from modules.discussions.topics_registry import TopicsRegistry
 from modules.discussions.utils import get_current_time
+
+
+@pytest.fixture(scope="session")
+def override_piazza_db_dir():
+    class DbDir:
+        def __init__(self):
+            self.path = None
+
+    return DbDir()
 
 
 @pytest.fixture
@@ -37,11 +47,20 @@ def fake_time():
 
 
 @pytest.fixture
-def client(tmp_path, session_frobbers, fake_time):
+def client(
+    tmp_path,
+    override_piazza_db_dir,
+    session_frobbers,
+    fake_time,
+):
     """Use this fixture for FastAPI integration tests that use a temporary,
     throwaway, database."""
 
-    engine = create_sqlite_engine(tmp_path / "piazza-test.db")
+    foo = override_piazza_db_dir.path
+    if foo is None:
+        foo = tmp_path
+
+    engine = create_sqlite_engine(foo / "piazza-test.db")
     sessions = sessionmaker(bind=engine)
 
     TopicsRegistry._reset()

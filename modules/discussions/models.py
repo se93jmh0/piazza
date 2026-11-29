@@ -28,6 +28,10 @@ class DiscussionPostReaction(Base):
     # 1 or 0.  But specifically integer for the purposes of SUM().
     dislike: Mapped[int] = mapped_column(Integer, default=0)
 
+    discussion_post: Mapped[DiscussionPost] = relationship(
+        "DiscussionPost", back_populates="reactions"
+    )
+
 
 class DiscussionPost(Base):
     """A Piazza discussion post."""
@@ -52,6 +56,8 @@ class DiscussionPost(Base):
     topic_names = property(
         lambda self: [topic.topic.name for topic in self.topics]
     )
+
+    reactions: Mapped[list["DiscussionPostReaction"]] = relationship()
 
     comments: Mapped[list["DiscussionPostComment"]] = relationship()
     likes: Mapped[int] = column_property(
@@ -109,6 +115,6 @@ class DiscussionPostComment(Base):
     __author: Mapped[models.User] = relationship(models.User)
     author = property(lambda self: self.__author.email)
 
-    discussion_post: Mapped[DiscussionPostComment] = relationship(
+    discussion_post: Mapped[DiscussionPost] = relationship(
         DiscussionPost, back_populates="comments"
     )
