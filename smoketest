@@ -106,6 +106,11 @@ do_curl "GET" \
     "" "$jwt"
 echo $do_curl_response | jq
 
+# Get most-active Tech post.
+do_curl "GET" \
+    "http://localhost:$PIAZZA_SMOKETEST_PORT/topics/Tech/most-active" "" "$jwt"
+echo $do_curl_response | jq
+
 
 echo "Piazza Smoketest Succeeded! &:)"
 smoketest_success=1

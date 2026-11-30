@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import functions
@@ -230,3 +230,47 @@ def get_discussion_posts(
             schemas.DiscussionPost.create_from_db_model(db_post, current_time)
         )
     return posts
+
+
+@router.get(
+    "/topics/{topic}/most-active",
+    response_model=list[schemas.DiscussionPost],
+)
+def get_most_active_discussion_post(
+    topic: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
+) -> list[schemas.DiscussionPost]:
+    """Get the most-active discussion post on a particular topic."""
+
+    try:
+        statement = (
+            select(models.DiscussionPost)
+            .join(models.DiscussionPost.topics)
+            .join(models.DiscussionPostTopic.topic)
+            .where(models.DiscussionTopic.name == topic)
+            .where(models.DiscussionPost.expires_at > current_time)
+            .order_by(
+                desc(
+                    models.DiscussionPost.likes
+                    + models.DiscussionPost.dislikes
+                )
+            )
+            .order_by(models.DiscussionPost.created_at)
+            .order_by(models.DiscussionPost.id)
+        )
+
+        db_post = db.scalars(statement).first()
+
+    except SQLAlchemyError as err:
+        raise HTTPException(status_code=500, detail=str(err))
+
+    if not db_post:
+        return []
+
+    # Unfortunately TZ info is clobbered by the Session.refresh().
+    db_post.created_at = db_post.created_at.astimezone(timezone.utc)
+    db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
+
+    return [schemas.DiscussionPost.create_from_db_model(db_post, current_time)]

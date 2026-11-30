@@ -176,3 +176,12 @@ Two fun things here:
 ### AI
 
 Not used.
+
+
+## 2026-11-30
+
+Added support for getting the most-active live post in a topic.
+
+### AI
+
+Not used.
