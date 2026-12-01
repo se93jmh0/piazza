@@ -111,6 +111,9 @@ do_curl "GET" \
     "http://localhost:$PIAZZA_SMOKETEST_PORT/topics/Tech/most-active" "" "$jwt"
 echo $do_curl_response | jq
 
+# Check health.
+do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/health"
+
 
 echo "Piazza Smoketest Succeeded! &:)"
 smoketest_success=1

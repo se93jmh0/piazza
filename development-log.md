@@ -185,3 +185,12 @@ Added support for getting the most-active live post in a topic.
 ### AI
 
 Not used.
+
+
+## 2026-12-01
+
+Added /health endpoint.
+
+### AI
+
+Not used.
