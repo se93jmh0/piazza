@@ -258,6 +258,17 @@ def test_react_to_discussion_post_like(client):
     )
     assert response.status_code == 201
     post_id = response.json()["id"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
@@ -296,6 +307,17 @@ def test_react_to_discussion_post_dislike(client):
     )
     assert response.status_code == 201
     post_id = response.json()["id"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
@@ -334,6 +356,43 @@ def test_react_to_discussion_post_unknown_post(client):
     assert response.json()["detail"] == "Unknown post ID: 1234567890"
 
 
+def test_react_to_discussion_post_as_author(client):
+    response = client.post(
+        "/auth/register",
+        json={"email": "user@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "user@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
+    response = client.post(
+        "/posts",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-11-14T15:42:38Z",
+            "topics": ["Tech"],
+        },
+    )
+    assert response.status_code == 201
+    post_id = response.json()["id"]
+
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"value": "dislike"},
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "detail": "You may not react to your own live post"
+    }
+
+
 def test_react_to_discussion_post_invalid_value(client):
     response = client.post(
         "/auth/register",
@@ -358,6 +417,17 @@ def test_react_to_discussion_post_invalid_value(client):
     )
     assert response.status_code == 201
     post_id = response.json()["id"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
@@ -395,6 +465,17 @@ def test_react_to_discussion_post_encounters_SQLAlchemyError(
     )
     assert response.status_code == 201
     post_id = response.json()["id"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
 
     def commit_throws_SQLAlchemyError(session):
         def throw_integrity_error():
@@ -774,18 +855,40 @@ def test_get_most_active_discussion_post(client, fake_time):
     fake_time.set("2026-11-29T22:37:58Z")
     response = client.post(
         "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+        json={"email": "alice@example.com", "password": "hunter2"},
     )
     assert response.status_code == 201
     response = client.post(
         "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
+        json={"email": "alice@example.com", "password": "hunter2"},
     )
     assert response.status_code == 200
-    token = response.json()["access_token"]
+    alice_token = response.json()["access_token"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "bob@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "bob@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    bob_token = response.json()["access_token"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "carol@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "carol@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    carol_token = response.json()["access_token"]
     response = client.post(
         "/posts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {alice_token}"},
         json={
             "title": "Tech Post 0",
             "body": "Lorem ipsum",
@@ -797,13 +900,13 @@ def test_get_most_active_discussion_post(client, fake_time):
     post_id = response.json()["id"]
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {bob_token}"},
         json={"value": "like"},
     )
     assert response.status_code == 200
     response = client.post(
         "/posts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {bob_token}"},
         json={
             "title": "Tech Post 1",
             "body": "Lorem ipsum",
@@ -815,20 +918,20 @@ def test_get_most_active_discussion_post(client, fake_time):
     post_id = response.json()["id"]
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {alice_token}"},
         json={"value": "like"},
     )
     assert response.status_code == 200
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {carol_token}"},
         json={"value": "dislike"},
     )
     assert response.status_code == 200
     most_active_post_id = post_id
     response = client.post(
         "/posts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {carol_token}"},
         json={
             "title": "Tech Post 2",
             "body": "Lorem ipsum",
@@ -840,14 +943,14 @@ def test_get_most_active_discussion_post(client, fake_time):
     post_id = response.json()["id"]
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {alice_token}"},
         json={"value": "dislike"},
     )
     assert response.status_code == 200
 
     response = client.get(
         f"/topics/Tech/most-active",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {carol_token}"},
     )
 
     assert response.status_code == 200

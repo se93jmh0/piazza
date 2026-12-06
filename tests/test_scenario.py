@@ -103,10 +103,13 @@ class TestScenario:
         )
         return response
 
-    def __get_discussion_posts(self, user: Optional[User] = None):
+    def __get_discussion_posts(
+        self, topic: str = "", user: Optional[User] = None
+    ):
         jwt = self.__get_jwt(user)
         response = self.__client.get(
-            "/posts", headers={"Authorization": f"Bearer {jwt}"}
+            f"/posts?topic={topic}" if topic else "/posts",
+            headers={"Authorization": f"Bearer {jwt}"},
         )
         return response
 
@@ -125,6 +128,22 @@ class TestScenario:
             f"/posts/{post_id}/reaction",
             headers={"Authorization": f"Bearer {jwt}"},
             json={"value": "dislike"},
+        )
+        return response
+
+    def __comment_discussion_post(
+        self,
+        user: User,
+        post_id: int,
+        body: str = "Lorem ipsum dolor sit amet, ...",
+    ):
+        jwt = self.__get_jwt(user)
+        response = self.__client.post(
+            f"/posts/{post_id}/comments",
+            headers={"Authorization": f"Bearer {jwt}"},
+            json={
+                "body": body,
+            },
         )
         return response
 
@@ -180,7 +199,7 @@ class TestScenario:
     # TC07: Tech browsing returns three posts with no initial reactions or
     #       comments
     def test_tc07(self):
-        response = self.__get_discussion_posts()
+        response = self.__get_discussion_posts(topic="Tech")
         assert response.status_code == 200
         posts = response.json()
         assert len(posts) == 3
@@ -242,27 +261,84 @@ class TestScenario:
 
     # TC12: Nick and Olga each add at least two comments to Mary’s post
     def test_tc12(self):
-        assert False
+        assert (
+            self.__comment_discussion_post(
+                Nick, self.__mary_tech_post
+            ).status_code
+            == 201
+        )
+        assert (
+            self.__comment_discussion_post(
+                Nick, self.__mary_tech_post
+            ).status_code
+            == 201
+        )
+        assert (
+            self.__comment_discussion_post(
+                Olga, self.__mary_tech_post
+            ).status_code
+            == 201
+        )
+        assert (
+            self.__comment_discussion_post(
+                Olga, self.__mary_tech_post
+            ).status_code
+            == 201
+        )
 
     # TC13: Browsing returns the correct reaction counts and comments
     def test_tc13(self):
-        assert False
+        response = self.__get_discussion_posts()
+        assert response.status_code == 200
+        posts = response.json()
+        posts = {post["id"]: post for post in response.json()}
+        assert len(posts) == 3
+        post = posts[self.__mary_tech_post]
+        assert len(post["comments"]) == 4
+        assert post["likes"] == 2
+        assert post["dislikes"] == 1
+        post = posts[self.__nick_tech_post]
+        assert len(post["comments"]) == 0
+        assert post["likes"] == 1
+        assert post["dislikes"] == 0
+        post = posts[self.__olga_tech_post]
+        assert len(post["comments"]) == 0
+        assert post["likes"] == 0
+        assert post["dislikes"] == 0
 
     # TC14: Nestor creates a Health post
     def test_tc14(self):
-        assert False
+        self.__nestor_health_post = self.__assert_created_and_get_post_id(
+            self.__create_discussion_post(
+                Nestor, topic="Health", expires_at="2026-12-06T12:26:36Z"
+            )
+        )
 
     # TC15: Health browsing returns the appropriate Health post
     def test_tc15(self):
-        assert False
+        response = self.__get_discussion_posts(topic="Health")
+        assert response.status_code == 200
+        posts = response.json()
+        assert len(posts) == 1
+        assert posts[0]["id"] == self.__nestor_health_post
 
     # TC16: Mary comments on Nestor’s live Health post
     def test_tc16(self):
-        assert False
+        assert (
+            self.__comment_discussion_post(
+                Mary, self.__nestor_health_post
+            ).status_code
+            == 201
+        )
 
     # TC17: Mary’s attempted reaction after its expiry is rejected
     def test_tc17(self):
-        assert False
+        assert (
+            self.__like_discussion_post(
+                Mary, self.__nestor_health_post
+            ).status_code
+            == 409
+        )
 
     # TC18: The expired Health post remains readable with its existing comment
     def test_tc18(self):
