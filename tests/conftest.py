@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +32,11 @@ def fake_time():
 
         def set(self, time: str):
             self.time = datetime.strptime(time, "%Y-%m-%dT%H:%M:%S%z")
+
+        def now(self, add_seconds: int):
+            return (self.time + timedelta(seconds=add_seconds)).strftime(
+                "%Y-%m-%dT%H:%M:%S%z"
+            )
 
     return FakeTime()
 

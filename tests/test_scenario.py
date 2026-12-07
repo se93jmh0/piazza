@@ -24,8 +24,11 @@ class TestScenario:
     # defined, and can even be randomized, e.g., by the pytest-random-order
     # plugin).
     @pytest.fixture(autouse=True)
-    def __testcase_setup(self, request, client):
+    def __testcase_setup(self, request, client, fake_time):
         self.__client = client
+        self.__fake_time = fake_time
+
+        self.__fake_time.set("2026-12-02T19:27:16Z")
 
         testcase_function_names = {}
         my_ordinal = 0
@@ -52,7 +55,7 @@ class TestScenario:
         )
         return response
 
-    def __get_jwt(self, user: Optional[User]):
+    def __get_jwt(self, user: Optional[User] = None):
         if user is Olga:
             return self.__olga_jwt
         elif user is Nick:
@@ -104,11 +107,21 @@ class TestScenario:
         return response
 
     def __get_discussion_posts(
-        self, topic: str = "", user: Optional[User] = None
+        self,
+        topic: str = "",
+        status: str = "",
+        user: Optional[User] = None,
     ):
         jwt = self.__get_jwt(user)
+        query = None
+        if topic and status:
+            query = f"topic={topic}&status={status}"
+        elif topic:
+            query = f"topic={topic}"
+        elif status:
+            query = f"status={status}"
         response = self.__client.get(
-            f"/posts?topic={topic}" if topic else "/posts",
+            f"/posts?{query}" if query else "/posts",
             headers={"Authorization": f"Bearer {jwt}"},
         )
         return response
@@ -176,7 +189,9 @@ class TestScenario:
     def test_tc04(self):
         self.__olga_tech_post = self.__assert_created_and_get_post_id(
             self.__create_discussion_post(
-                Olga, topic="Tech", expires_at="2026-12-02T19:27:16Z"
+                Olga,
+                topic="Tech",
+                expires_at=self.__fake_time.now(add_seconds=1),
             )
         )
 
@@ -184,7 +199,9 @@ class TestScenario:
     def test_tc05(self):
         self.__nick_tech_post = self.__assert_created_and_get_post_id(
             self.__create_discussion_post(
-                Nick, topic="Tech", expires_at="2026-12-02T19:27:16Z"
+                Nick,
+                topic="Tech",
+                expires_at=self.__fake_time.now(add_seconds=1),
             )
         )
 
@@ -192,7 +209,9 @@ class TestScenario:
     def test_tc06(self):
         self.__mary_tech_post = self.__assert_created_and_get_post_id(
             self.__create_discussion_post(
-                Mary, topic="Tech", expires_at="2026-12-02T19:27:16Z"
+                Mary,
+                topic="Tech",
+                expires_at=self.__fake_time.now(add_seconds=1),
             )
         )
 
@@ -310,7 +329,9 @@ class TestScenario:
     def test_tc14(self):
         self.__nestor_health_post = self.__assert_created_and_get_post_id(
             self.__create_discussion_post(
-                Nestor, topic="Health", expires_at="2026-12-06T12:26:36Z"
+                Nestor,
+                topic="Health",
+                expires_at=self.__fake_time.now(add_seconds=1),
             )
         )
 
@@ -333,6 +354,7 @@ class TestScenario:
 
     # TC17: Mary’s attempted reaction after its expiry is rejected
     def test_tc17(self):
+        self.__fake_time.set(self.__fake_time.now(add_seconds=1))
         assert (
             self.__like_discussion_post(
                 Mary, self.__nestor_health_post
@@ -342,14 +364,38 @@ class TestScenario:
 
     # TC18: The expired Health post remains readable with its existing comment
     def test_tc18(self):
-        assert False
+        response = self.__get_discussion_posts()
+        assert response.status_code == 200
+        posts = response.json()
+        posts = {post["id"]: post for post in response.json()}
+        assert len(posts) == 4
+        post = posts[self.__nestor_health_post]
+        assert len(post["comments"]) == 1
 
     # TC19: Expired-post browsing for Sport returns an empty list when none
     #       exist
     def test_tc19(self):
-        assert False
+        response = self.__get_discussion_posts(topic="Sport", status="Expired")
+        assert response.status_code == 200
+        posts = response.json()
+        assert len(posts) == 0
 
     # TC20: Mary’s post is the most-active Tech post while the relevant Tech
     #       posts remain live
     def test_tc20(self):
-        assert False
+        jwt = self.__get_jwt()
+        self.__fake_time.set(self.__fake_time.now(add_seconds=-1))
+        response = self.__client.get(
+            f"/topics/Tech/most-active",
+            headers={"Authorization": f"Bearer {jwt}"},
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == 1
+        assert response.json()[0]["id"] == self.__mary_tech_post
+        self.__fake_time.set(self.__fake_time.now(add_seconds=1))
+        response = self.__client.get(
+            f"/topics/Tech/most-active",
+            headers={"Authorization": f"Bearer {jwt}"},
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == 0

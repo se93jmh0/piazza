@@ -115,6 +115,7 @@ def react_to_discussion_post(
     reaction: schemas.DiscussionPostReaction,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPostReactionCounts:
     """React to a discussion post."""
 
@@ -123,9 +124,16 @@ def react_to_discussion_post(
         raise HTTPException(
             status_code=404, detail=f"Unknown post ID: {post_id}"
         )
+    # Unfortunately TZ info is lost.  For reasons.
+    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
     if db_post.author_id == current_user.id:
         raise HTTPException(
             status_code=403, detail="You may not react to your own live post"
+        )
+    if db_post.expires_at <= current_time:
+        raise HTTPException(
+            status_code=409, detail=f"Post expired at {db_post.expires_at}"
         )
 
     db_reaction = models.DiscussionPostReaction(

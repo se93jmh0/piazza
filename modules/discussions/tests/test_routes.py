@@ -234,7 +234,8 @@ def test_add_discussion_post_comment_encounters_SQLAlchemyError(
     assert "Uh-Oh! :(" in response.json()["detail"]
 
 
-def test_react_to_discussion_post_like(client):
+def test_react_to_discussion_post_like(client, fake_time):
+    fake_time.set("2026-11-14T15:42:37Z")
     response = client.post(
         "/auth/register",
         json={"email": "user@example.com", "password": "hunter2"},
@@ -283,7 +284,8 @@ def test_react_to_discussion_post_like(client):
     assert reaction_counts["dislikes"] == 0
 
 
-def test_react_to_discussion_post_dislike(client):
+def test_react_to_discussion_post_dislike(client, fake_time):
+    fake_time.set("2026-11-14T15:42:37Z")
     response = client.post(
         "/auth/register",
         json={"email": "user@example.com", "password": "hunter2"},
@@ -393,7 +395,8 @@ def test_react_to_discussion_post_as_author(client):
     }
 
 
-def test_react_to_discussion_post_invalid_value(client):
+def test_react_to_discussion_post_invalid_value(client, fake_time):
+    fake_time.set("2026-11-14T15:42:37Z")
     response = client.post(
         "/auth/register",
         json={"email": "user@example.com", "password": "hunter2"},
@@ -440,8 +443,9 @@ def test_react_to_discussion_post_invalid_value(client):
 
 
 def test_react_to_discussion_post_encounters_SQLAlchemyError(
-    client, session_frobbers
+    client, session_frobbers, fake_time
 ):
+    fake_time.set("2026-11-14T15:42:37Z")
     response = client.post(
         "/auth/register",
         json={"email": "user@example.com", "password": "hunter2"},
