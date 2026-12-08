@@ -194,3 +194,18 @@ Added /health endpoint.
 ### AI
 
 Not used.
+
+
+## 2026-12-08
+
+Added scenario tests.
+
+Notables:
+ * I found a wonderful bug due to not being in UTC.  Needed to be using
+   `datetime.replace` rather than `datetime.astimezone`.
+ * Added the code to check if reacting to posts as the post's author.
+ * Added the code to check if reacting to expired posts.
+
+### AI
+
+Not used.

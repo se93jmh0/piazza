@@ -61,8 +61,8 @@ def create_discussion_post(
         raise HTTPException(status_code=500, detail=str(err))
 
     # Unfortunately TZ info is clobbered by the Session.refresh().
-    db_post.created_at = db_post.created_at.astimezone(timezone.utc)
-    db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
+    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
 
     return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
@@ -100,7 +100,7 @@ def add_discussion_post_comment(
         raise HTTPException(status_code=500, detail=str(err))
 
     # Unfortunately TZ info is clobbered by the Session.refresh().
-    db_comment.created_at = db_comment.created_at.astimezone(timezone.utc)
+    db_comment.created_at = db_comment.created_at.replace(tzinfo=timezone.utc)
 
     return db_comment
 
@@ -115,6 +115,7 @@ def react_to_discussion_post(
     reaction: schemas.DiscussionPostReaction,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    current_time: datetime = Depends(get_current_time),
 ) -> schemas.DiscussionPostReactionCounts:
     """React to a discussion post."""
 
@@ -122,6 +123,17 @@ def react_to_discussion_post(
     if db_post == None:
         raise HTTPException(
             status_code=404, detail=f"Unknown post ID: {post_id}"
+        )
+    # Unfortunately TZ info is lost.  For reasons.
+    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
+    if db_post.author_id == current_user.id:
+        raise HTTPException(
+            status_code=403, detail="You may not react to your own live post"
+        )
+    if db_post.expires_at <= current_time:
+        raise HTTPException(
+            status_code=409, detail=f"Post expired at {db_post.expires_at}"
         )
 
     db_reaction = models.DiscussionPostReaction(
@@ -178,8 +190,8 @@ def get_discussion_post(
         raise HTTPException(status_code=500, detail=str(err))
 
     # Unfortunately TZ info is lost.  For reasons.
-    db_post.created_at = db_post.created_at.astimezone(timezone.utc)
-    db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
+    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
 
     return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
@@ -224,8 +236,8 @@ def get_discussion_posts(
     posts = []
     for db_post in db_posts:
         # Unfortunately TZ info is lost.  For reasons.
-        db_post.created_at = db_post.created_at.astimezone(timezone.utc)
-        db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
+        db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+        db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
         posts.append(
             schemas.DiscussionPost.create_from_db_model(db_post, current_time)
         )
@@ -270,7 +282,7 @@ def get_most_active_discussion_post(
         return []
 
     # Unfortunately TZ info is clobbered by the Session.refresh().
-    db_post.created_at = db_post.created_at.astimezone(timezone.utc)
-    db_post.expires_at = db_post.expires_at.astimezone(timezone.utc)
+    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
 
     return [schemas.DiscussionPost.create_from_db_model(db_post, current_time)]

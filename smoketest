@@ -28,10 +28,10 @@ export DATABASE_PATH="$tmpdir/piazza.db"
 
 
 do_curl() {
-    method="$1"
-    uri="$2"
-    body="${3:-}"
-    jwt="${4:-}"
+    local method="$1"
+    local uri="$2"
+    local body="${3:-}"
+    local jwt="${4:-}"
 
     unset do_curl_response
     do_curl_response=$(curl \
@@ -63,15 +63,26 @@ do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/login" \
     '{ "email": "jhorns01@student.bbk.ac.uk", "password": "123456" }'
 jwt="$(echo $do_curl_response | jq --raw-output '.access_token')"
 
+# Register another user.
+do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/register" \
+    '{ "email": "notjhorns01@student.bbk.ac.uk", "password": "123456" }'
+
+# Log another user in.
+do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/login" \
+    '{ "email": "notjhorns01@student.bbk.ac.uk", "password": "123456" }'
+other_jwt="$(echo $do_curl_response | jq --raw-output '.access_token')"
+
 # Hiya! &:D
 do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/hiya" "" "$jwt"
 
 # Create a discussion post.
 do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts" \
-    '{ "title": "foo",
-       "body": "bar",
-       "expires_at": "2026-11-14T15:42:38Z",
-       "topics": ["Tech"] }' "$jwt"
+    "{
+        \"title\": \"foo\",
+        \"body\": \"bar\",
+        \"expires_at\": \"$(date --iso-8601=seconds --date +1week)\",
+        \"topics\": [\"Tech\"]
+    }" "$jwt"
 post_id="$(echo $do_curl_response | jq --raw-output '.id')"
 
 # Add a comment to discussion post.
@@ -80,7 +91,7 @@ do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts/$post_id/comments"
 
 # React to discussion post.
 do_curl "PUT" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts/$post_id/reaction" \
-    '{ "value": "like" }' "$jwt"
+    '{ "value": "like" }' "$other_jwt"
 
 # Get discussion post.
 do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts/$post_id" "" "$jwt"
