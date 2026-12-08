@@ -11,7 +11,7 @@ lint:
 
 
 unittests:
-	python -m pytest --verbose --cov --ignore tests/test_scenario.pyx
+	python -m pytest --verbose --cov
 
 
 smoketest:

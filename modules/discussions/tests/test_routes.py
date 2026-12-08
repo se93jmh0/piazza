@@ -395,6 +395,57 @@ def test_react_to_discussion_post_as_author(client):
     }
 
 
+def test_react_to_discussion_post_expired_post(client, fake_time):
+    fake_time.set("2026-12-08T15:32:06Z")
+    response = client.post(
+        "/auth/register",
+        json={"email": "user@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "user@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
+    response = client.post(
+        "/posts",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-12-08T15:32:07Z",
+            "topics": ["Tech"],
+        },
+    )
+    assert response.status_code == 201
+    post_id = response.json()["id"]
+    response = client.post(
+        "/auth/register",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 201
+    response = client.post(
+        "/auth/login",
+        json={"email": "luser@example.com", "password": "hunter2"},
+    )
+    assert response.status_code == 200
+    token = response.json()["access_token"]
+
+    fake_time.set("2026-12-08T15:32:07Z")
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"value": "dislike"},
+    )
+
+    assert response.status_code == 409
+    assert (
+        response.json()["detail"]
+        == "Post expired at 2026-12-08 15:32:07+00:00"
+    )
+
+
 def test_react_to_discussion_post_invalid_value(client, fake_time):
     fake_time.set("2026-11-14T15:42:37Z")
     response = client.post(

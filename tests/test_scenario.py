@@ -118,8 +118,6 @@ class TestScenario:
             query = f"topic={topic}&status={status}"
         elif topic:
             query = f"topic={topic}"
-        elif status:
-            query = f"status={status}"
         response = self.__client.get(
             f"/posts?{query}" if query else "/posts",
             headers={"Authorization": f"Bearer {jwt}"},
