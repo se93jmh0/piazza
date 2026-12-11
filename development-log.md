@@ -209,3 +209,33 @@ Notables:
 ### AI
 
 Not used.
+
+
+## 2026-12-10
+
+Finally made all the auth-related stuffs a "module", which I had been planning
+to do even since I started implementing support for discussion posts.  The hope
+is that this slightly improves the architecture of Piazza by grouping code
+vertically, rather than horizontally.
+
+This also made it clear to me that get_current_time wasn't really specific to
+the discussions module, so I moved it to the top level.
+
+There was very little to this other than adjusting imports, but one thing I did
+run into was this:
+
+    import file mismatch:
+    imported module 'test_routes' has this __file__ attribute:
+      /home/jhorns01/Uni/BBK/DataAnalyticsAndAI/AdvancedCloudComputing/piazza/modules/auth/tests/test_routes.py
+    which is not the same as the test file we want to collect:
+      /home/jhorns01/Uni/BBK/DataAnalyticsAndAI/AdvancedCloudComputing/piazza/modules/discussions/tests/test_routes.py
+    HINT: remove __pycache__ / .pyc files and/or use a unique basename for your test file modules
+
+This necessitated adding __init__.py files, but as a result of playing around
+with those a little, I also figured out how to do intra-module relative imports
+in the tests (as opposed to having to include the name of the module, which I
+considered non-ideal).
+
+### AI
+
+Not used.

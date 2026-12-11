@@ -1,4 +1,4 @@
-"""Piazza's Pydantic-based API schemas."""
+"""Piazza's auth-related Pydantic-based API schemas."""
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 

@@ -9,12 +9,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import functions
 
 from database import get_db
-from models import User
-from security import get_current_user
+from modules.auth.models import User
+from modules.auth.security import get_current_user
+from utils import get_current_time
 
 from . import models, schemas
 from .topics_registry import TopicsRegistry
-from .utils import get_current_time
 
 router = APIRouter()
 

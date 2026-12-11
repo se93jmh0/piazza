@@ -1,4 +1,4 @@
-"""Piazza's discussion-related SQLAlchemy database models."""
+"""Piazza's discussions-related SQLAlchemy database models."""
 
 from datetime import datetime
 
@@ -7,8 +7,8 @@ from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.schema import ForeignKey, PrimaryKeyConstraint
 from sqlalchemy.sql.expression import func
 
-import models
 from database import Base
+from modules.auth.models import User
 
 
 class DiscussionPostReaction(Base):
@@ -43,7 +43,7 @@ class DiscussionPost(Base):
     body: Mapped[str] = mapped_column(String, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
-    __author: Mapped[models.User] = relationship(models.User)
+    __author: Mapped[User] = relationship(User)
     author = property(lambda self: self.__author.email)
 
     topics: Mapped[list["DiscussionPostTopic"]] = relationship(
@@ -106,7 +106,7 @@ class DiscussionPostComment(Base):
     )
     body: Mapped[str] = mapped_column(String, nullable=False)
 
-    __author: Mapped[models.User] = relationship(models.User)
+    __author: Mapped[User] = relationship(User)
     author = property(lambda self: self.__author.email)
 
     discussion_post: Mapped[DiscussionPostComment] = relationship(

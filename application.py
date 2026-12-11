@@ -4,22 +4,21 @@ from fastapi import FastAPI
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-import models
+import modules.auth.routes
 import modules.discussions.routes
-from database import engine
+from database import Base, engine
 from modules.discussions.topics_registry import TopicsRegistry
-from routers import auth
 
 
 def create_app(db_engine: Engine = engine) -> FastAPI:
     """Create the Piazza FastAPI application."""
 
-    models.Base.metadata.create_all(bind=db_engine)
+    Base.metadata.create_all(bind=db_engine)
     with Session(db_engine) as session:
         TopicsRegistry.init(session)
 
     app = FastAPI()
-    app.include_router(auth.router, prefix="/auth")
+    app.include_router(modules.auth.routes.router, prefix="/auth")
     app.include_router(modules.discussions.routes.router)
 
     @app.get("/")

@@ -1,4 +1,4 @@
-"""Piazza's SQLAlchemy database models."""
+"""Piazza's auth-related SQLAlchemy database models."""
 
 from sqlalchemy import Column, Integer, String
 

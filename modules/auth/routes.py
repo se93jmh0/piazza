@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-import models
-import schemas
 from database import get_db
-from security import (
+
+from . import models, schemas
+from .security import (
     create_access_token,
     get_current_user,
     hash_password,

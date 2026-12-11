@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 import database
 from exceptions import PiazzaProblem
-from modules.discussions.models import DiscussionTopic
-from modules.discussions.topics_registry import TopicsRegistry
+
+from ..models import DiscussionTopic
+from ..topics_registry import TopicsRegistry
 
 
 @pytest.fixture

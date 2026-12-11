@@ -1,7 +1,7 @@
 from datetime import datetime
 from unittest.mock import Mock
 
-from modules.discussions import utils
+import utils
 
 
 def test_get_current_time(monkeypatch):

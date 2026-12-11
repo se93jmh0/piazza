@@ -1,4 +1,4 @@
-"""Utility stuffs for the discussions module."""
+"""Piazza utility stuffs."""
 
 from datetime import datetime, timezone
 

@@ -9,9 +9,11 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
-import security
 from database import get_db
-from security import (
+from tests.conftest import client, fake_time, session_frobbers
+
+from .. import security
+from ..security import (
     create_access_token,
     get_current_user,
     hash_password,

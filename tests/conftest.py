@@ -11,7 +11,7 @@ os.environ["JWT_SECRET"] = "0123456789ABCDEF0123456789ABCDEF"
 from application import create_app
 from database import create_sqlite_engine, get_db
 from modules.discussions.topics_registry import TopicsRegistry
-from modules.discussions.utils import get_current_time
+from utils import get_current_time
 
 
 @pytest.fixture

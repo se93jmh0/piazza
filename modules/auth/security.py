@@ -1,4 +1,4 @@
-"""Security-related utility functionality."""
+"""Piazza's auth-related security functionality."""
 
 import os
 from datetime import datetime, timedelta, timezone
@@ -10,8 +10,9 @@ from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
-import models
 from database import get_db
+
+from . import models
 
 SECRET_KEY = os.environ["JWT_SECRET"]
 if len(SECRET_KEY) < 32:
