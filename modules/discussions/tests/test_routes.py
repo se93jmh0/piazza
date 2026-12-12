@@ -659,6 +659,23 @@ def test_react_to_discussion_post_expired_post(client, fake_time, adam, eve):
     assert response.json()["detail"] == f"Post expired at {fake_time.now()}"
 
 
+def test_react_to_discussion_post_as_author_expired_post(
+    client, fake_time, adam
+):
+    fake_time.set("2026-12-08T15:32:06Z")
+    post = create_discussion_post(client, fake_time, adam)
+    fake_time.set(post["expires_at"])
+
+    response = client.put(
+        f"/posts/{post["id"]}/reaction",
+        headers=adam.get_auth_headers(),
+        json={"value": "dislike"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == f"Post expired at {fake_time.now()}"
+
+
 def test_react_to_discussion_post_invalid_value(client, fake_time, adam, eve):
     fake_time.set("2026-11-14T15:42:37Z")
     post_id = create_discussion_post(client, fake_time, adam)["id"]

@@ -76,6 +76,8 @@ def test_login_happy_path(client):
     )
 
     assert response.status_code == 200
+    assert len(response.json()["access_token"]) > 0
+    assert response.json()["token_type"] == "bearer"
 
 
 def test_login_unknown_user(client):

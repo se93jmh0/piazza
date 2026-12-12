@@ -140,14 +140,14 @@ def react_to_discussion_post(
     # Unfortunately TZ info is lost.  For reasons.
     db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
     db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
-    if db_post.author_id == current_user.id:
-        raise HTTPException(
-            status_code=403, detail="You may not react to your own live post"
-        )
     if db_post.expires_at <= current_time:
         expired = db_post.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         raise HTTPException(
             status_code=409, detail=f"Post expired at {expired}"
+        )
+    if db_post.author_id == current_user.id:
+        raise HTTPException(
+            status_code=403, detail="You may not react to your own live post"
         )
 
     db_reaction = models.DiscussionPostReaction(
