@@ -1,12 +1,11 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 
-from tests.conftest import client, fake_time, session_frobbers
+from tests.conftest import app_factory, client, fake_time, session_frobbers
 
 
 def create_user_and_log_in(client, username):
@@ -418,11 +417,22 @@ def test_discussion_post_expires(client, fake_time, adam):
     )
     post_id = post["id"]
 
+    # One second before expiry.
+    fake_time.set("2026-12-12T20:26:27Z")
     post = get_discussion_post(client, adam, post_id)
     assert post["status"] == "Live"
+    # Same time as expiry.
     fake_time.set("2026-12-12T20:26:28Z")
     post = get_discussion_post(client, adam, post_id)
+    assert post["status"] == "Expired"
 
+    # Back to one second before expiry.
+    fake_time.set("2026-12-12T20:26:27Z")
+    post = get_discussion_post(client, adam, post_id)
+    assert post["status"] == "Live"
+    # One second after expiry.
+    fake_time.set("2026-12-12T20:26:29Z")
+    post = get_discussion_post(client, adam, post_id)
     assert post["status"] == "Expired"
 
 
@@ -1181,3 +1191,29 @@ def test_get_most_active_discussion_post_encounters_SQLAlchemyError(
 
     assert response.status_code == 500
     assert "OHNO! &:(" in response.json()["detail"]
+
+
+def test_discussion_post_survives_new_application(
+    app_factory, fake_time, adam
+):
+    fake_time.set("2026-12-12T23:16:30Z")
+    with TestClient(app_factory()) as first:
+        response = first.post(
+            "/posts",
+            headers=adam.get_auth_headers(),
+            json={
+                "title": "First Post!",
+                "body": "Lorem ipsum dolor sit amet, ...",
+                "expires_at": "2026-12-12T23:16:31Z",
+                "topics": ["Tech"],
+            },
+        )
+        assert response.status_code == 201
+        discussion_post = response.json()
+    # A second app and new sessions use the same db file within this test.
+    with TestClient(app_factory()) as restarted:
+        response = restarted.get(
+            f"/posts/{discussion_post["id"]}", headers=adam.get_auth_headers()
+        )
+        assert response.status_code == 200
+        assert response.json() == discussion_post

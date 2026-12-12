@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 from sqlalchemy.exc import IntegrityError
 
-from tests.conftest import client, fake_time, session_frobbers
+from tests.conftest import app_factory, client, fake_time, session_frobbers
 
 
 def test_register_happy_path(client):

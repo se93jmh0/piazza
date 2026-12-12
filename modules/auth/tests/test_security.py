@@ -10,7 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from database import get_db
-from tests.conftest import client, fake_time, session_frobbers
+from tests.conftest import app_factory, client, fake_time, session_frobbers
 
 from .. import models, security
 from ..security import (
