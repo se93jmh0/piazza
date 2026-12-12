@@ -239,3 +239,13 @@ considered non-ideal).
 ### AI
 
 Not used.
+
+
+## 2026-12-11
+
+Refactored `test_routes.py`.
+
+### AI
+
+Asked Claude Opus 5.5 how to get datetime to output "Z"s rather than offsets.
+D'Oh!

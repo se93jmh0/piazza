@@ -1,29 +1,120 @@
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
+import pytest
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tests.conftest import client, fake_time, session_frobbers
 
 
-def test_create_discussion_post(client, fake_time):
-    fake_time.set("2026-11-14T15:42:37Z")
+def create_user_and_log_in(client, username):
+    email = f"{username}@example.com"
     response = client.post(
         "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+        json={"email": email, "password": "hunter2"},
     )
     assert response.status_code == 201
     response = client.post(
         "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
+        json={"email": email, "password": "hunter2"},
     )
     assert response.status_code == 200
-    token = response.json()["access_token"]
+    jwt = response.json()["access_token"]
+
+    class LoggedInUser:
+        def get_email(self):
+            return email
+
+        def get_auth_headers(self):
+            return {"Authorization": f"Bearer {jwt}"}
+
+    return LoggedInUser()
+
+
+@pytest.fixture
+def adam(client):
+    return create_user_and_log_in(client, "adam")
+
+
+@pytest.fixture
+def eve(client):
+    return create_user_and_log_in(client, "eve")
+
+
+@pytest.fixture
+def cain(client):
+    return create_user_and_log_in(client, "cain")
+
+
+def make_session_method_raise_SQLAlchemyError(
+    monkeypatch, session_frobbers, methodname, error_message
+):
+    def SQLAlchemyError_shenanigans(session):
+        def raise_SQLAlchemyError(*args, **kwargs):
+            raise SQLAlchemyError(error_message)
+
+        monkeypatch.setattr(
+            session,
+            methodname,
+            Mock(
+                wraps=getattr(session, methodname),
+                side_effect=raise_SQLAlchemyError,
+            ),
+        )
+
+    session_frobbers.append(SQLAlchemyError_shenanigans)
+
+
+def create_discussion_post(
+    client,
+    fake_time,
+    user,
+    title="foo",
+    body="bar",
+    expires_at=None,
+    topics=["Tech"],
+):
+    response = client.post(
+        "/posts",
+        headers=user.get_auth_headers(),
+        json={
+            "title": title,
+            "body": body,
+            "expires_at": (
+                expires_at if expires_at else fake_time.now(add_seconds=1)
+            ),
+            "topics": topics,
+        },
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def like_discussion_post(client, user, post_id):
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=user.get_auth_headers(),
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+
+
+def dislike_discussion_post(client, user, post_id):
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=user.get_auth_headers(),
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+
+
+def test_create_discussion_post(client, fake_time, adam):
+    fake_time.set("2026-11-14T15:42:37Z")
 
     response = client.post(
         "/posts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={
             "title": "foo",
             "body": "bar",
@@ -35,7 +126,7 @@ def test_create_discussion_post(client, fake_time):
     assert response.status_code == 201
     post = response.json()
     assert post["id"] >= 0
-    assert post["author"] == "user@example.com"
+    assert post["author"] == adam.get_email()
     assert post["created_at"] == "2026-11-14T15:42:37Z"
     assert post["title"] == "foo"
     assert post["body"] == "bar"
@@ -44,22 +135,10 @@ def test_create_discussion_post(client, fake_time):
     assert post["status"] == "Live"
 
 
-def test_create_discussion_post_unknown_topic(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
+def test_create_discussion_post_unknown_topic(client, adam):
     response = client.post(
         "/posts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={
             "title": "foo",
             "body": "bar",
@@ -80,31 +159,15 @@ def test_create_discussion_post_unauthd(client):
 
 
 def test_create_discussion_post_encounters_SQLAlchemyError(
-    client, session_frobbers
+    monkeypatch, client, session_frobbers, adam
 ):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    make_session_method_raise_SQLAlchemyError(
+        monkeypatch, session_frobbers, "commit", "Uh-Oh! :("
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
-    def commit_throws_SQLAlchemyError(session):
-        def throw_integrity_error():
-            raise SQLAlchemyError("Uh-Oh! :(")
-
-        session.commit = throw_integrity_error
-
-    session_frobbers.append(commit_throws_SQLAlchemyError)
 
     response = client.post(
         "/posts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={
             "title": "foo",
             "body": "bar",
@@ -117,36 +180,13 @@ def test_create_discussion_post_encounters_SQLAlchemyError(
     assert "Uh-Oh! :(" in response.json()["detail"]
 
 
-def test_add_discussion_post_comment(client, fake_time):
+def test_add_discussion_post_comment(client, fake_time, adam):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
 
-    before_comment = datetime.now(timezone.utc)
     response = client.post(
         f"/posts/{post_id}/comments",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={
             "body": "frob",
         },
@@ -155,28 +195,15 @@ def test_add_discussion_post_comment(client, fake_time):
     assert response.status_code == 201
     comment = response.json()
     assert comment["id"] >= 0
-    assert comment["author"] == "user@example.com"
+    assert comment["author"] == adam.get_email()
     assert comment["created_at"] == "2026-11-14T15:42:37Z"
     assert comment["body"] == "frob"
 
 
-def test_add_discussion_post_comment_unknown_post(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
-    before_comment = datetime.now(timezone.utc)
+def test_add_discussion_post_comment_unknown_post(client, adam):
     response = client.post(
         f"/posts/1234567890/comments",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={
             "body": "frob",
         },
@@ -187,44 +214,16 @@ def test_add_discussion_post_comment_unknown_post(client):
 
 
 def test_add_discussion_post_comment_encounters_SQLAlchemyError(
-    client, session_frobbers
+    monkeypatch, client, session_frobbers, fake_time, adam
 ):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+    make_session_method_raise_SQLAlchemyError(
+        monkeypatch, session_frobbers, "commit", "Uh-Oh! :("
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
 
-    def commit_throws_SQLAlchemyError(session):
-        def throw_integrity_error():
-            raise SQLAlchemyError("Uh-Oh! :(")
-
-        session.commit = throw_integrity_error
-
-    session_frobbers.append(commit_throws_SQLAlchemyError)
-
-    before_comment = datetime.now(timezone.utc)
     response = client.post(
         f"/posts/{post_id}/comments",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={
             "body": "frob",
         },
@@ -234,46 +233,13 @@ def test_add_discussion_post_comment_encounters_SQLAlchemyError(
     assert "Uh-Oh! :(" in response.json()["detail"]
 
 
-def test_react_to_discussion_post_like(client, fake_time):
+def test_react_to_discussion_post_like(client, fake_time, adam, eve):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=eve.get_auth_headers(),
         json={"value": "like"},
     )
 
@@ -284,46 +250,13 @@ def test_react_to_discussion_post_like(client, fake_time):
     assert reaction_counts["dislikes"] == 0
 
 
-def test_react_to_discussion_post_dislike(client, fake_time):
+def test_react_to_discussion_post_dislike(client, fake_time, adam, eve):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=eve.get_auth_headers(),
         json={"value": "dislike"},
     )
 
@@ -334,23 +267,10 @@ def test_react_to_discussion_post_dislike(client, fake_time):
     assert reaction_counts["dislikes"] == 1
 
 
-def test_react_to_discussion_post_unknown_post(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
-    before_comment = datetime.now(timezone.utc)
+def test_react_to_discussion_post_unknown_post(client, adam):
     response = client.put(
         f"/posts/1234567890/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={"value": "like"},
     )
 
@@ -358,34 +278,12 @@ def test_react_to_discussion_post_unknown_post(client):
     assert response.json()["detail"] == "Unknown post ID: 1234567890"
 
 
-def test_react_to_discussion_post_as_author(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
+def test_react_to_discussion_post_as_author(client, fake_time, adam):
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
         json={"value": "dislike"},
     )
 
@@ -395,97 +293,28 @@ def test_react_to_discussion_post_as_author(client):
     }
 
 
-def test_react_to_discussion_post_expired_post(client, fake_time):
+def test_react_to_discussion_post_expired_post(client, fake_time, adam, eve):
     fake_time.set("2026-12-08T15:32:06Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-12-08T15:32:07Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
+    post = create_discussion_post(client, fake_time, adam)
+    fake_time.set(post["expires_at"])
 
-    fake_time.set("2026-12-08T15:32:07Z")
     response = client.put(
-        f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        f"/posts/{post["id"]}/reaction",
+        headers=eve.get_auth_headers(),
         json={"value": "dislike"},
     )
 
     assert response.status_code == 409
-    assert (
-        response.json()["detail"]
-        == "Post expired at 2026-12-08 15:32:07+00:00"
-    )
+    assert response.json()["detail"] == f"Post expired at {fake_time.now()}"
 
 
-def test_react_to_discussion_post_invalid_value(client, fake_time):
+def test_react_to_discussion_post_invalid_value(client, fake_time, adam, eve):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
 
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=eve.get_auth_headers(),
         json={"value": "pooh-pooh"},
     )
 
@@ -494,55 +323,17 @@ def test_react_to_discussion_post_invalid_value(client, fake_time):
 
 
 def test_react_to_discussion_post_encounters_SQLAlchemyError(
-    client, session_frobbers, fake_time
+    monkeypatch, client, session_frobbers, fake_time, adam, eve
 ):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+    make_session_method_raise_SQLAlchemyError(
+        monkeypatch, session_frobbers, "commit", "Uh-Oh! :("
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "luser@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
-    def commit_throws_SQLAlchemyError(session):
-        def throw_integrity_error():
-            raise SQLAlchemyError("Uh-Oh! :(")
-
-        session.commit = throw_integrity_error
-
-    session_frobbers.append(commit_throws_SQLAlchemyError)
 
     response = client.put(
         f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=eve.get_auth_headers(),
         json={"value": "like"},
     )
 
@@ -550,40 +341,26 @@ def test_react_to_discussion_post_encounters_SQLAlchemyError(
     assert "Uh-Oh! :(" in response.json()["detail"]
 
 
-def test_get_discussion_post(client, fake_time):
+def test_get_discussion_post(client, fake_time, adam):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    created_post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Tech"],
+        title="foo",
+        body="bar",
+        expires_at="2026-11-14T15:42:38Z",
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
 
     response = client.get(
-        f"/posts/{post_id}", headers={"Authorization": f"Bearer {token}"}
+        f"/posts/{created_post["id"]}", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 200
     post = response.json()
-    assert post["id"] >= 0
-    assert post["author"] == "user@example.com"
+    assert post["id"] == created_post["id"]
+    assert post["author"] == adam.get_email()
     assert post["created_at"] == "2026-11-14T15:42:37Z"
     assert post["title"] == "foo"
     assert post["body"] == "bar"
@@ -595,21 +372,9 @@ def test_get_discussion_post(client, fake_time):
     assert post["status"] == "Live"
 
 
-def test_get_discussion_post_unknown_post(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
+def test_get_discussion_post_unknown_post(client, adam):
     response = client.get(
-        f"/posts/1234567890", headers={"Authorization": f"Bearer {token}"}
+        f"/posts/1234567890", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 404
@@ -617,75 +382,40 @@ def test_get_discussion_post_unknown_post(client):
 
 
 def test_get_discussion_post_encounters_SQLAlchemyError(
-    client, session_frobbers
+    monkeypatch, client, session_frobbers, adam
 ):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    make_session_method_raise_SQLAlchemyError(
+        monkeypatch, session_frobbers, "get", "Uh-Oh! :("
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.get(
-        f"/posts/1234567890", headers={"Authorization": f"Bearer {token}"}
-    )
-
-    def get_throws_SQLAlchemyError(session):
-        def throw_SQLAlchemyError(*args, **kwargs):
-            raise SQLAlchemyError("Uh-Oh! :(")
-
-        session.get = throw_SQLAlchemyError
-
-    session_frobbers.append(get_throws_SQLAlchemyError)
 
     response = client.get(
-        f"/posts/1234567890", headers={"Authorization": f"Bearer {token}"}
+        f"/posts/1234567890", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 500
     assert "Uh-Oh! :(" in response.json()["detail"]
 
 
-def test_get_discussion_posts(client, fake_time):
+def test_get_discussion_posts(client, fake_time, adam):
     fake_time.set("2026-11-14T15:42:37Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    created_post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Tech"],
+        title="foo",
+        body="bar",
+        expires_at="2026-11-14T15:42:38Z",
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
 
-    response = client.get(
-        f"/posts", headers={"Authorization": f"Bearer {token}"}
-    )
+    response = client.get(f"/posts", headers=adam.get_auth_headers())
 
     assert response.status_code == 200
     posts = response.json()
     assert len(posts) == 1
     post = posts[0]
-    assert post["id"] == post_id
-    assert post["author"] == "user@example.com"
+    assert post["id"] == created_post["id"]
+    assert post["author"] == adam.get_email()
     assert post["created_at"] == "2026-11-14T15:42:37Z"
     assert post["title"] == "foo"
     assert post["body"] == "bar"
@@ -698,314 +428,129 @@ def test_get_discussion_posts(client, fake_time):
 
 
 def test_get_discussion_posts_encounters_SQLAlchemyError(
-    client, session_frobbers
+    monkeypatch, client, session_frobbers, adam
 ):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    make_session_method_raise_SQLAlchemyError(
+        monkeypatch, session_frobbers, "scalars", "Uh-Oh! :("
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
 
-    def query_throws_SQLAlchemyError(session: Session):
-        def throw_SQLAlchemyError(*args, **kwargs):
-            raise SQLAlchemyError("Uh-Oh! :(")
-
-        session.scalars = Mock(
-            wraps=session.scalars,
-            side_effect=throw_SQLAlchemyError,
-        )
-
-    session_frobbers.append(query_throws_SQLAlchemyError)
-
-    response = client.get(
-        f"/posts", headers={"Authorization": f"Bearer {token}"}
-    )
+    response = client.get(f"/posts", headers=adam.get_auth_headers())
 
     assert response.status_code == 500
     assert "Uh-Oh! :(" in response.json()["detail"]
 
 
-def test_get_discussion_posts_with_topic_filter(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+def test_get_discussion_posts_with_topic_filter(client, fake_time, adam):
+    create_discussion_post(client, fake_time, adam, topics=["Politics"])
+    tech_post = create_discussion_post(
+        client, fake_time, adam, topics=["Tech"]
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Politics Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Politics"],
-        },
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Tech Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    tech_post_id = response.json()["id"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Politics Post 1",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-14T15:42:38Z",
-            "topics": ["Politics"],
-        },
-    )
-    assert response.status_code == 201
+    create_discussion_post(client, fake_time, adam, topics=["Politics"])
 
     response = client.get(
-        f"/posts?topic=Tech", headers={"Authorization": f"Bearer {token}"}
+        f"/posts?topic=Tech", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 200
     posts = response.json()
     assert len(posts) == 1
-    assert posts[0]["id"] == tech_post_id
+    assert posts[0]["id"] == tech_post["id"]
 
 
-def test_get_discussion_posts_with_live_status(client, fake_time):
+def test_get_discussion_posts_with_live_status(client, fake_time, adam):
     fake_time.set("2026-11-24T22:47:30Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    should_be_live_post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Politics"],
+        expires_at="2026-11-24T22:48:00Z",
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
+    create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Tech"],
+        expires_at="2026-11-24T22:47:00Z",
     )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Politics Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-24T22:48:00Z",
-            "topics": ["Politics"],
-        },
-    )
-    assert response.status_code == 201
-    should_be_live_post_id = response.json()["id"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Tech Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-24T22:47:00Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
 
     response = client.get(
-        f"/posts?status=Live", headers={"Authorization": f"Bearer {token}"}
+        f"/posts?status=Live", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 200
     posts = response.json()
     assert len(posts) == 1
-    assert posts[0]["id"] == should_be_live_post_id
+    assert posts[0]["id"] == should_be_live_post["id"]
     assert posts[0]["status"] == "Live"
 
 
-def test_get_discussion_posts_with_expired_status(client, fake_time):
+def test_get_discussion_posts_with_expired_status(client, fake_time, adam):
     fake_time.set("2026-11-24T22:47:30Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Politics"],
+        expires_at="2026-11-24T22:48:00Z",
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
+    should_be_expired_post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Tech"],
+        expires_at="2026-11-24T22:47:00Z",
     )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Politics Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-24T22:48:00Z",
-            "topics": ["Politics"],
-        },
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "title": "Tech Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-24T22:47:00Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    should_be_expired_post_id = response.json()["id"]
 
     response = client.get(
-        f"/posts?status=Expired", headers={"Authorization": f"Bearer {token}"}
+        f"/posts?status=Expired", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 200
     posts = response.json()
     assert len(posts) == 1
-    assert posts[0]["id"] == should_be_expired_post_id
+    assert posts[0]["id"] == should_be_expired_post["id"]
     assert posts[0]["status"] == "Expired"
 
 
-def test_get_discussion_posts_with_invalid_status(client, fake_time):
-    fake_time.set("2026-11-24T22:47:30Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
+def test_get_discussion_posts_with_invalid_status(client, adam):
     response = client.get(
-        f"/posts?status=Draft", headers={"Authorization": f"Bearer {token}"}
+        f"/posts?status=Draft", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Invalid status: 'Draft'"
 
 
-def test_get_most_active_discussion_post(client, fake_time):
+def test_get_most_active_discussion_post(client, fake_time, adam, eve, cain):
     fake_time.set("2026-11-29T22:37:58Z")
-    response = client.post(
-        "/auth/register",
-        json={"email": "alice@example.com", "password": "hunter2"},
+    post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Tech"],
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "alice@example.com", "password": "hunter2"},
+    like_discussion_post(client, eve, post["id"])
+    post = create_discussion_post(
+        client,
+        fake_time,
+        eve,
+        topics=["Tech"],
     )
-    assert response.status_code == 200
-    alice_token = response.json()["access_token"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "bob@example.com", "password": "hunter2"},
+    like_discussion_post(client, adam, post["id"])
+    dislike_discussion_post(client, cain, post["id"])
+    most_active_post_id = post["id"]
+    post = create_discussion_post(
+        client,
+        fake_time,
+        cain,
+        topics=["Tech"],
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "bob@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    bob_token = response.json()["access_token"]
-    response = client.post(
-        "/auth/register",
-        json={"email": "carol@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "carol@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    carol_token = response.json()["access_token"]
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {alice_token}"},
-        json={
-            "title": "Tech Post 0",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-29T22:37:59Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.put(
-        f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {bob_token}"},
-        json={"value": "like"},
-    )
-    assert response.status_code == 200
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {bob_token}"},
-        json={
-            "title": "Tech Post 1",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-29T22:37:59Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.put(
-        f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {alice_token}"},
-        json={"value": "like"},
-    )
-    assert response.status_code == 200
-    response = client.put(
-        f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {carol_token}"},
-        json={"value": "dislike"},
-    )
-    assert response.status_code == 200
-    most_active_post_id = post_id
-    response = client.post(
-        "/posts",
-        headers={"Authorization": f"Bearer {carol_token}"},
-        json={
-            "title": "Tech Post 2",
-            "body": "Lorem ipsum",
-            "expires_at": "2026-11-29T22:37:59Z",
-            "topics": ["Tech"],
-        },
-    )
-    assert response.status_code == 201
-    post_id = response.json()["id"]
-    response = client.put(
-        f"/posts/{post_id}/reaction",
-        headers={"Authorization": f"Bearer {alice_token}"},
-        json={"value": "dislike"},
-    )
-    assert response.status_code == 200
+    dislike_discussion_post(client, adam, post["id"])
 
     response = client.get(
         f"/topics/Tech/most-active",
-        headers={"Authorization": f"Bearer {carol_token}"},
+        headers=cain.get_auth_headers(),
     )
 
     assert response.status_code == 200
@@ -1014,22 +559,10 @@ def test_get_most_active_discussion_post(client, fake_time):
     assert posts[0]["id"] == most_active_post_id
 
 
-def test_get_most_active_discussion_post_empty_list(client):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
+def test_get_most_active_discussion_post_empty_list(client, adam):
     response = client.get(
         f"/topics/Tech/most-active",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=adam.get_auth_headers(),
     )
 
     assert response.status_code == 200
@@ -1037,34 +570,14 @@ def test_get_most_active_discussion_post_empty_list(client):
 
 
 def test_get_most_active_discussion_post_encounters_SQLAlchemyError(
-    client, session_frobbers
+    monkeypatch, client, session_frobbers, adam
 ):
-    response = client.post(
-        "/auth/register",
-        json={"email": "user@example.com", "password": "hunter2"},
+    make_session_method_raise_SQLAlchemyError(
+        monkeypatch, session_frobbers, "scalars", "Uh-Oh! :("
     )
-    assert response.status_code == 201
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.com", "password": "hunter2"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-
-    def scalars_throws_SQLAlchemyError(session: Session):
-        def throw_SQLAlchemyError(*args, **kwargs):
-            raise SQLAlchemyError("Uh-Oh! :(")
-
-        session.scalars = Mock(
-            wraps=session.scalars,
-            side_effect=throw_SQLAlchemyError,
-        )
-
-    session_frobbers.append(scalars_throws_SQLAlchemyError)
 
     response = client.get(
-        f"/topics/Tech/most-active",
-        headers={"Authorization": f"Bearer {token}"},
+        f"/topics/Tech/most-active", headers=adam.get_auth_headers()
     )
 
     assert response.status_code == 500

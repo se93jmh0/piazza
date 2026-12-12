@@ -33,9 +33,9 @@ def fake_time():
         def set(self, time: str):
             self.time = datetime.strptime(time, "%Y-%m-%dT%H:%M:%S%z")
 
-        def now(self, add_seconds: int):
+        def now(self, add_seconds: int = 0):
             return (self.time + timedelta(seconds=add_seconds)).strftime(
-                "%Y-%m-%dT%H:%M:%S%z"
+                "%Y-%m-%dT%H:%M:%SZ"
             )
 
     return FakeTime()

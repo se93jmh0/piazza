@@ -132,8 +132,9 @@ def react_to_discussion_post(
             status_code=403, detail="You may not react to your own live post"
         )
     if db_post.expires_at <= current_time:
+        expired = db_post.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         raise HTTPException(
-            status_code=409, detail=f"Post expired at {db_post.expires_at}"
+            status_code=409, detail=f"Post expired at {expired}"
         )
 
     db_reaction = models.DiscussionPostReaction(
