@@ -1,0 +1,7 @@
+**/__pycache__/
+**/tests/
+.env
+!.env.example
+.git/
+.venv/
+piazza.db

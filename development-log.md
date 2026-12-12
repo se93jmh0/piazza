@@ -249,3 +249,67 @@ Refactored `test_routes.py`.
 
 Asked Claude Opus 5.5 how to get datetime to output "Z"s rather than offsets.
 D'Oh!
+
+
+## 2026-12-12
+
+    (.venv)
+    2026-Dec-12 11:36:35 GMT jhorns01@DESKTOP-RO82DIM
+    0 7065 ~/Uni/BBK/DataAnalyticsAndAI/AdvancedCloudComputing/piazza
+    $ docker run piazza:1
+    Traceback (most recent call last):
+      File "/usr/local/bin/uvicorn", line 8, in <module>
+        sys.exit(main())
+                ^^^^^^
+      File "/usr/local/lib/python3.12/site-packages/click/core.py", line 1653, in __call__
+        return self.main(*args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/site-packages/click/core.py", line 1560, in main
+        rv = self.invoke(ctx)
+            ^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/site-packages/click/core.py", line 1414, in invoke
+        return ctx.invoke(self.callback, **ctx.params)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/site-packages/click/core.py", line 911, in invoke
+        return callback(*args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/site-packages/uvicorn/main.py", line 440, in main
+        run(
+      File "/usr/local/lib/python3.12/site-packages/uvicorn/main.py", line 609, in run
+        config.load_app()
+      File "/usr/local/lib/python3.12/site-packages/uvicorn/config.py", line 428, in load_app
+        return import_from_string(self.app)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/site-packages/uvicorn/importer.py", line 19, in import_from_string
+        module = importlib.import_module(module_str)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/importlib/__init__.py", line 90, in import_module
+        return _bootstrap._gcd_import(name[level:], package, level)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
+      File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+      File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+      File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+      File "<frozen importlib._bootstrap_external>", line 999, in exec_module
+      File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+      File "/app/main.py", line 5, in <module>
+        from application import create_app
+      File "/app/application.py", line 7, in <module>
+        import modules.auth.routes
+      File "/app/modules/auth/routes.py", line 7, in <module>
+        from database import get_db
+      File "/app/database.py", line 45, in <module>
+        def get_db() -> Generator[Session]:
+                        ~~~~~~~~~^^^^^^^^^
+      File "/usr/local/lib/python3.12/typing.py", line 398, in inner
+        return func(*args, **kwds)
+              ^^^^^^^^^^^^^^^^^^^
+      File "/usr/local/lib/python3.12/typing.py", line 1482, in __getitem__
+        _check_generic(self, params, self._nparams)
+      File "/usr/local/lib/python3.12/site-packages/typing_extensions.py", line 3274, in _check_generic
+        raise TypeError(f"Too {'many' if alen > elen else 'few'} arguments"
+    TypeError: Too few arguments for typing.Generator; actual 1, expected 3
+    (.venv)
+    2026-Dec-12 11:36:45 GMT jhorns01@DESKTOP-RO82DIM
+    1 7066 ~/Uni/BBK/DataAnalyticsAndAI/AdvancedCloudComputing/piazza
+    $
