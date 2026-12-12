@@ -51,7 +51,7 @@ def create_discussion_post(
         created_at=current_time,
         title=post.title,
         body=post.body,
-        expires_at=post.expires_at,
+        expires_at=post.expires_at.astimezone(timezone.utc),
     )
     try:
         db.add(db_post)

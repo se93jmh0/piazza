@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
@@ -111,7 +112,7 @@ def dislike_discussion_post(client, user, post_id):
 
 def get_discussion_post(client, user, post_id):
     response = client.get(
-        f"/posts/{post_id}/",
+        f"/posts/{post_id}",
         headers=user.get_auth_headers(),
     )
     assert response.status_code == 200
@@ -326,49 +327,8 @@ def test_create_discussion_post_seriously_expired(client, fake_time, adam):
     assert response.json()["detail"] == "Post has already expired!"
 
 
-def test_create_discussion_post_expires_utc_timezone(client, fake_time, adam):
-    fake_time.set("2026-11-14T15:42:37Z")
-
-    response = client.post(
-        "/posts",
-        headers=adam.get_auth_headers(),
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T15:42:38UTC",
-            "topics": ["Tech"],
-        },
-    )
-
-    # assert response.status_code == 201
-    assert "jkl" in response.json()
-
-
-def test_create_discussion_post_expires_different_timezone(
-    client, fake_time, adam
-):
-    fake_time.set("2026-11-14T15:42:37Z")
-
-    response = client.post(
-        "/posts",
-        headers=adam.get_auth_headers(),
-        json={
-            "title": "foo",
-            "body": "bar",
-            "expires_at": "2026-11-14T14:42:38CET",
-            "topics": ["Tech"],
-        },
-    )
-
-    assert response.status_code == 201
-    post = response.json()
-    assert post["expires_at"] == "2026-11-14T15:42:38Z"
-    assert post["status"] == "Live"
-    assert False
-
-
 def test_create_discussion_post_expires_no_timezone(client, fake_time, adam):
-    fake_time.set("2026-11-14T15:42:37Z")
+    fake_time.set("2026-12-12T20:01:31Z")
 
     response = client.post(
         "/posts",
@@ -376,7 +336,7 @@ def test_create_discussion_post_expires_no_timezone(client, fake_time, adam):
         json={
             "title": "foo",
             "body": "bar",
-            "expires_at": "2026-11-14T14:42:38",
+            "expires_at": "2026-12-12T20:01:31",
             "topics": ["Tech"],
         },
     )
@@ -387,10 +347,10 @@ def test_create_discussion_post_expires_no_timezone(client, fake_time, adam):
     assert detail["loc"] == ["body", "expires_at"]
 
 
-def test_create_discussion_post_expires_timezone_offset(
+def test_create_discussion_post_expires_different_timezone(
     client, fake_time, adam
 ):
-    fake_time.set("2026-11-14T15:42:37Z")
+    fake_time.set("2026-12-12T20:01:31Z")
 
     response = client.post(
         "/posts",
@@ -398,22 +358,41 @@ def test_create_discussion_post_expires_timezone_offset(
         json={
             "title": "foo",
             "body": "bar",
-            "expires_at": "2026-11-14T14:42:38+1000",
+            "expires_at": "2026-12-13T06:01:32+1000",
             "topics": ["Tech"],
         },
     )
 
     assert response.status_code == 201
     post = response.json()
-    assert post["expires_at"] == "2026-11-14T15:42:38Z"
+    assert post["expires_at"] == "2026-12-12T20:01:32Z"
     assert post["status"] == "Live"
-    assert False
+
+
+def test_create_discussion_post_expires_different_timezone_already_expired(
+    client, fake_time, adam
+):
+    fake_time.set("2026-12-12T20:01:31Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-12-13T06:01:31+1000",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Post has already expired!"
 
 
 def test_create_discussion_post_expires_timezone_offset_ft_colon(
     client, fake_time, adam
 ):
-    fake_time.set("2026-11-14T15:42:37Z")
+    fake_time.set("2026-12-12T20:01:31Z")
 
     response = client.post(
         "/posts",
@@ -421,16 +400,30 @@ def test_create_discussion_post_expires_timezone_offset_ft_colon(
         json={
             "title": "foo",
             "body": "bar",
-            "expires_at": "2026-11-14T14:42:38+1000",
+            "expires_at": "2026-12-13T06:01:32+10:00",
             "topics": ["Tech"],
         },
     )
 
     assert response.status_code == 201
     post = response.json()
-    assert post["expires_at"] == "2026-11-14T15:42:38Z"
+    assert post["expires_at"] == "2026-12-12T20:01:32Z"
     assert post["status"] == "Live"
-    assert False
+
+
+def test_discussion_post_expires(client, fake_time, adam):
+    fake_time.set("2026-12-12T20:26:27Z")
+    post = create_discussion_post(
+        client, fake_time, adam, expires_at="2026-12-12T20:26:28Z"
+    )
+    post_id = post["id"]
+
+    post = get_discussion_post(client, adam, post_id)
+    assert post["status"] == "Live"
+    fake_time.set("2026-12-12T20:26:28Z")
+    post = get_discussion_post(client, adam, post_id)
+
+    assert post["status"] == "Expired"
 
 
 def test_add_discussion_post_comment(client, fake_time, adam):
@@ -1036,58 +1029,133 @@ def test_get_discussion_posts_with_no_status_filter(client, fake_time, adam):
     )
 
 
-def test_get_most_active_discussion_post(client, fake_time, adam, eve, cain):
-    fake_time.set("2026-11-29T22:37:58Z")
-    post = create_discussion_post(
-        client,
-        fake_time,
-        adam,
-        topics=["Tech"],
-    )
-    like_discussion_post(client, eve, post["id"])
-    post = create_discussion_post(
-        client,
-        fake_time,
-        eve,
-        topics=["Tech"],
-    )
-    like_discussion_post(client, adam, post["id"])
-    dislike_discussion_post(client, cain, post["id"])
-    most_active_post_id = post["id"]
-    post = create_discussion_post(
-        client,
-        fake_time,
-        cain,
-        topics=["Tech"],
-    )
-    dislike_discussion_post(client, adam, post["id"])
+# For test_get_most_active_discussion_post, below.
+@dataclass
+class GetMostActiveDiscussionPostTestCasePostTemplate:
+    topics: list[str]
+    created: str
+    # created and expired are just %H:%M
+    expires: str
+    likes: int
+    dislikes: int
 
+
+# posts => list of GetMostActiveDiscussionPostTestCasePostTemplate tuples
+@pytest.mark.parametrize(
+    "test_case_posts, topic, winner",
+    [
+        pytest.param([], "Tech", None, id="no posts"),
+        pytest.param(
+            [(["Tech"], "11:59", "12:01", 0, 0)], "Tech", 0, id="one live post"
+        ),
+        pytest.param(
+            [(["Tech"], "11:58", "11:59", 0, 0)],
+            "Tech",
+            None,
+            id="one expired post",
+        ),
+        pytest.param(
+            [
+                (["Tech"], "11:59", "12:01", 0, 0),
+                (["Tech"], "11:59", "12:01", 0, 0),
+            ],
+            "Tech",
+            0,
+            id="two live posts, same time",
+        ),
+        pytest.param(
+            [
+                (["Tech"], "11:58", "12:01", 0, 0),
+                (["Tech"], "11:59", "12:01", 0, 0),
+            ],
+            "Tech",
+            0,
+            id="two live posts, creation order",
+        ),
+        pytest.param(
+            [
+                (["Tech"], "11:59", "12:01", 0, 0),
+                (["Tech"], "11:58", "12:01", 0, 0),
+            ],
+            "Tech",
+            1,
+            id="two live posts, reverse creation order",
+        ),
+        pytest.param(
+            [
+                (["Tech"], "11:59", "12:01", 0, 0),
+                (["Tech"], "11:59", "12:01", 1, 0),
+                (["Tech"], "11:59", "12:01", 0, 0),
+            ],
+            "Tech",
+            1,
+            id="three live posts, same time, middle one liked",
+        ),
+        pytest.param(
+            [
+                (["Tech"], "11:59", "12:01", 0, 0),
+                (["Tech"], "11:59", "12:01", 0, 1),
+                (["Tech"], "11:59", "12:01", 0, 0),
+            ],
+            "Tech",
+            1,
+            id="three live posts, same time, middle one disliked",
+        ),
+    ],
+)
+def test_get_most_active_discussion_post(
+    client, fake_time, cain, test_case_posts, topic, winner
+):
+    user_tally = 0
+
+    # Just generate a new user every time to make reacting to posts simple.
+    def new_user():
+        nonlocal user_tally
+        user = create_user_and_log_in(client, f"user{user_tally}")
+        user_tally += 1
+        return user
+
+    post_ids = []
+    for test_case_post in test_case_posts:
+        post_template = GetMostActiveDiscussionPostTestCasePostTemplate(
+            *test_case_post
+        )
+        fake_time.set(f"2027-01-01T{post_template.created}:00Z")
+        expires_at = f"2027-01-01T{post_template.expires}:00Z"
+        post = create_discussion_post(
+            client,
+            fake_time,
+            new_user(),
+            topics=post_template.topics,
+            expires_at=expires_at,
+        )
+        post_id = post["id"]
+        post_ids.append(post_id)
+        for i in range(post_template.likes):
+            like_discussion_post(client, new_user(), post_id)
+        for i in range(post_template.dislikes):
+            dislike_discussion_post(client, new_user(), post_id)
+
+    fake_time.set("2027-01-01T12:00:00Z")
     response = client.get(
-        f"/topics/Tech/most-active",
+        f"/topics/{topic}/most-active",
         headers=cain.get_auth_headers(),
     )
 
     assert response.status_code == 200
-    posts = response.json()
-    assert len(posts) == 1
-    assert posts[0]["id"] == most_active_post_id
-
-
-def test_get_most_active_discussion_post_empty_list(client, adam):
-    response = client.get(
-        f"/topics/Tech/most-active",
-        headers=adam.get_auth_headers(),
-    )
-
-    assert response.status_code == 200
-    assert response.json() == []
+    most_active_post = response.json()
+    if winner is not None:
+        assert len(most_active_post) == 1
+        assert most_active_post[0]["id"] == post_ids[winner]
+    else:
+        assert len(most_active_post) == 0
 
 
 def test_get_most_active_discussion_post_encounters_SQLAlchemyError(
     monkeypatch, client, session_frobbers, adam
 ):
     make_session_method_raise_SQLAlchemyError(
-        monkeypatch, session_frobbers, "scalars", "Uh-Oh! :("
+        monkeypatch, session_frobbers, "scalars", "OHNO! &:("
     )
 
     response = client.get(
@@ -1095,4 +1163,4 @@ def test_get_most_active_discussion_post_encounters_SQLAlchemyError(
     )
 
     assert response.status_code == 500
-    assert "Uh-Oh! :(" in response.json()["detail"]
+    assert "OHNO! &:(" in response.json()["detail"]
