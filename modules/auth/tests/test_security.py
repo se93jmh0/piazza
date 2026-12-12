@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from tests.conftest import client, fake_time, session_frobbers
 
-from .. import security
+from .. import models, security
 from ..security import (
     create_access_token,
     get_current_user,
@@ -43,6 +43,27 @@ def test_hash_password_and_verify_password_cycle():
     assert not verify_password("hunter2s", hashed)
 
 
+def test_get_current_user_happy_path():
+    credentials = create_autospec(
+        HTTPAuthorizationCredentials, spec_set=False, instance=True
+    )
+    session = create_autospec(Session, spec_set=True, instance=True)
+    mock_user = create_autospec(models.User, spec_set=True, instance=True)
+    mock_user.email = "user@example.com"
+    session.query.return_value.filter.return_value.first.return_value = (
+        mock_user
+    )
+    tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+    payload = {"sub": "user@example.com", "exp": tomorrow}
+    credentials.credentials = jwt.encode(
+        payload, security.SECRET_KEY, algorithm=security.ALGORITHM
+    )
+
+    user = get_current_user(credentials, session)
+
+    assert user.email == "user@example.com"
+
+
 def test_get_current_user_empty_subject():
     credentials = create_autospec(
         HTTPAuthorizationCredentials, spec_set=False, instance=True
@@ -61,9 +82,8 @@ def test_get_current_user_expired_jwt():
         HTTPAuthorizationCredentials, spec_set=False, instance=True
     )
     session = create_autospec(Session, spec_set=True, instance=True)
-    yesterday = datetime.now(timezone.utc)
-    yesterday -= timedelta(days=1)
-    payload = {"exp": yesterday}
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    payload = {"sub": "user@example.com", "exp": yesterday}
     credentials.credentials = jwt.encode(
         payload, security.SECRET_KEY, algorithm=security.ALGORITHM
     )

@@ -109,6 +109,15 @@ def dislike_discussion_post(client, user, post_id):
     assert response.status_code == 200
 
 
+def get_discussion_post(client, user, post_id):
+    response = client.get(
+        f"/posts/{post_id}/",
+        headers=user.get_auth_headers(),
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 def test_create_discussion_post(client, fake_time, adam):
     fake_time.set("2026-11-14T15:42:37Z")
 
@@ -159,8 +168,9 @@ def test_create_discussion_post_unauthd(client):
 
 
 def test_create_discussion_post_encounters_SQLAlchemyError(
-    monkeypatch, client, session_frobbers, adam
+    monkeypatch, client, session_frobbers, fake_time, adam
 ):
+    fake_time.set("2026-11-14T15:42:37Z")
     make_session_method_raise_SQLAlchemyError(
         monkeypatch, session_frobbers, "commit", "Uh-Oh! :("
     )
@@ -178,6 +188,249 @@ def test_create_discussion_post_encounters_SQLAlchemyError(
 
     assert response.status_code == 500
     assert "Uh-Oh! :(" in response.json()["detail"]
+
+
+def test_create_discussion_post_empty_title(client, fake_time, adam):
+    fake_time.set("2026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "",
+            "body": "bar",
+            "expires_at": "2026-12-12T17:04:25Z",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "string_too_short"
+    assert detail["loc"] == ["body", "title"]
+
+
+def test_create_discussion_post_whitespace_title(client, fake_time, adam):
+    fake_time.set("2026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": " \t\v\r\n",
+            "body": "bar",
+            "expires_at": "2026-12-12T17:04:25Z",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "string_too_short"
+    assert detail["loc"] == ["body", "title"]
+
+
+def test_create_discussion_post_empty_body(client, fake_time, adam):
+    fake_time.set("2026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "",
+            "expires_at": "2026-12-12T17:04:25Z",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "string_too_short"
+    assert detail["loc"] == ["body", "body"]
+
+
+def test_create_discussion_post_whitespace_body(client, fake_time, adam):
+    fake_time.set("2026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": " \t\v\r\n",
+            "expires_at": "2026-12-12T17:04:25Z",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "string_too_short"
+    assert detail["loc"] == ["body", "body"]
+
+
+def test_create_discussion_post_no_topics(client, fake_time, adam):
+    fake_time.set("2026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-12-12T17:04:25Z",
+            "topics": [],
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "too_short"
+    assert detail["loc"] == ["body", "topics"]
+
+
+def test_create_discussion_post_already_expired(client, fake_time, adam):
+    fake_time.set("2026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-12-12T17:04:24Z",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Post has already expired!"
+
+
+def test_create_discussion_post_seriously_expired(client, fake_time, adam):
+    fake_time.set("3026-12-12T17:04:24Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-12-12T17:04:24Z",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Post has already expired!"
+
+
+def test_create_discussion_post_expires_utc_timezone(client, fake_time, adam):
+    fake_time.set("2026-11-14T15:42:37Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-11-14T15:42:38UTC",
+            "topics": ["Tech"],
+        },
+    )
+
+    # assert response.status_code == 201
+    assert "jkl" in response.json()
+
+
+def test_create_discussion_post_expires_different_timezone(
+    client, fake_time, adam
+):
+    fake_time.set("2026-11-14T15:42:37Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-11-14T14:42:38CET",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 201
+    post = response.json()
+    assert post["expires_at"] == "2026-11-14T15:42:38Z"
+    assert post["status"] == "Live"
+    assert False
+
+
+def test_create_discussion_post_expires_no_timezone(client, fake_time, adam):
+    fake_time.set("2026-11-14T15:42:37Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-11-14T14:42:38",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "timezone_aware"
+    assert detail["loc"] == ["body", "expires_at"]
+
+
+def test_create_discussion_post_expires_timezone_offset(
+    client, fake_time, adam
+):
+    fake_time.set("2026-11-14T15:42:37Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-11-14T14:42:38+1000",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 201
+    post = response.json()
+    assert post["expires_at"] == "2026-11-14T15:42:38Z"
+    assert post["status"] == "Live"
+    assert False
+
+
+def test_create_discussion_post_expires_timezone_offset_ft_colon(
+    client, fake_time, adam
+):
+    fake_time.set("2026-11-14T15:42:37Z")
+
+    response = client.post(
+        "/posts",
+        headers=adam.get_auth_headers(),
+        json={
+            "title": "foo",
+            "body": "bar",
+            "expires_at": "2026-11-14T14:42:38+1000",
+            "topics": ["Tech"],
+        },
+    )
+
+    assert response.status_code == 201
+    post = response.json()
+    assert post["expires_at"] == "2026-11-14T15:42:38Z"
+    assert post["status"] == "Live"
+    assert False
 
 
 def test_add_discussion_post_comment(client, fake_time, adam):
@@ -231,6 +484,111 @@ def test_add_discussion_post_comment_encounters_SQLAlchemyError(
 
     assert response.status_code == 500
     assert "Uh-Oh! :(" in response.json()["detail"]
+
+
+def test_add_discussion_post_comment_empty_body(client, fake_time, adam):
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.post(
+        f"/posts/{post_id}/comments",
+        headers=adam.get_auth_headers(),
+        json={
+            "body": "",
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "string_too_short"
+    assert detail["loc"] == ["body", "body"]
+
+
+def test_add_discussion_post_comment_whitespace_body(client, fake_time, adam):
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.post(
+        f"/posts/{post_id}/comments",
+        headers=adam.get_auth_headers(),
+        json={
+            "body": " \t\v\r\n",
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"][0]
+    assert detail["type"] == "string_too_short"
+    assert detail["loc"] == ["body", "body"]
+
+
+def test_add_discussion_post_comment_multiple(
+    client, fake_time, adam, eve, cain
+):
+    fake_time.set("2026-11-14T15:42:37Z")
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.post(
+        f"/posts/{post_id}/comments",
+        headers=adam.get_auth_headers(),
+        json={
+            "body": "frob",
+        },
+    )
+    assert response.status_code == 201
+    response = client.post(
+        f"/posts/{post_id}/comments",
+        headers=adam.get_auth_headers(),
+        json={
+            "body": "frob",
+        },
+    )
+    assert response.status_code == 201
+    response = client.post(
+        f"/posts/{post_id}/comments",
+        headers=eve.get_auth_headers(),
+        json={
+            "body": "frob",
+        },
+    )
+    assert response.status_code == 201
+    response = client.post(
+        f"/posts/{post_id}/comments",
+        headers=eve.get_auth_headers(),
+        json={
+            "body": "frob",
+        },
+    )
+    assert response.status_code == 201
+
+    post = get_discussion_post(client, cain, post_id)
+    assert len(post["comments"]) == 4
+    adam_comment_tally = 0
+    eve_comment_tally = 0
+    for comment in post["comments"]:
+        if comment["author"] == adam.get_email():
+            adam_comment_tally += 1
+        elif comment["author"] == eve.get_email():
+            eve_comment_tally += 1
+    assert adam_comment_tally == 2
+    assert eve_comment_tally == 2
+
+
+def test_add_discussion_post_comment_expired_post(client, fake_time, adam):
+    fake_time.set("2026-11-14T15:42:37Z")
+    post = create_discussion_post(
+        client, fake_time, adam, expires_at="2026-11-14T15:42:38Z"
+    )
+    fake_time.set("2026-11-14T15:42:38Z")
+
+    response = client.post(
+        f"/posts/{post["id"]}/comments",
+        headers=adam.get_auth_headers(),
+        json={
+            "body": "frob",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == f"Post expired at {fake_time.now()}"
 
 
 def test_react_to_discussion_post_like(client, fake_time, adam, eve):
@@ -339,6 +697,102 @@ def test_react_to_discussion_post_encounters_SQLAlchemyError(
 
     assert response.status_code == 500
     assert "Uh-Oh! :(" in response.json()["detail"]
+
+
+def test_react_to_discussion_post_like_twice(client, fake_time, adam, eve):
+    fake_time.set("2026-11-14T15:42:37Z")
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+
+    reaction_counts = response.json()
+    assert reaction_counts["post_id"] == post_id
+    assert reaction_counts["likes"] == 1
+    assert reaction_counts["dislikes"] == 0
+
+
+def test_react_to_discussion_post_dislike_twice(client, fake_time, adam, eve):
+    fake_time.set("2026-11-14T15:42:37Z")
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "dislike"},
+    )
+    assert response.status_code == 200
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "dislike"},
+    )
+    assert response.status_code == 200
+
+    reaction_counts = response.json()
+    assert reaction_counts["post_id"] == post_id
+    assert reaction_counts["likes"] == 0
+    assert reaction_counts["dislikes"] == 1
+
+
+def test_react_to_discussion_post_like_then_dislike(
+    client, fake_time, adam, eve
+):
+    fake_time.set("2026-11-14T15:42:37Z")
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "dislike"},
+    )
+    assert response.status_code == 200
+
+    reaction_counts = response.json()
+    assert reaction_counts["post_id"] == post_id
+    assert reaction_counts["likes"] == 0
+    assert reaction_counts["dislikes"] == 1
+
+
+def test_react_to_discussion_post_dislike_then_like(
+    client, fake_time, adam, eve
+):
+    fake_time.set("2026-11-14T15:42:37Z")
+    post_id = create_discussion_post(client, fake_time, adam)["id"]
+
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "dislike"},
+    )
+    assert response.status_code == 200
+    response = client.put(
+        f"/posts/{post_id}/reaction",
+        headers=eve.get_auth_headers(),
+        json={"value": "like"},
+    )
+    assert response.status_code == 200
+
+    reaction_counts = response.json()
+    assert reaction_counts["post_id"] == post_id
+    assert reaction_counts["likes"] == 1
+    assert reaction_counts["dislikes"] == 0
 
 
 def test_get_discussion_post(client, fake_time, adam):
@@ -457,6 +911,29 @@ def test_get_discussion_posts_with_topic_filter(client, fake_time, adam):
     assert posts[0]["id"] == tech_post["id"]
 
 
+def test_get_discussion_posts_with_topic_filter_and_multitopic_post(
+    client, fake_time, adam
+):
+    create_discussion_post(client, fake_time, adam, topics=["Health", "Sport"])
+
+    health_response = client.get(
+        f"/posts?topic=Health", headers=adam.get_auth_headers()
+    )
+    sport_response = client.get(
+        f"/posts?topic=Sport", headers=adam.get_auth_headers()
+    )
+    tech_response = client.get(
+        f"/posts?topic=Tech", headers=adam.get_auth_headers()
+    )
+
+    assert health_response.status_code == 200
+    assert len(health_response.json()) == 1
+    assert sport_response.status_code == 200
+    assert len(sport_response.json()) == 1
+    assert health_response.status_code == 200
+    assert len(tech_response.json()) == 0
+
+
 def test_get_discussion_posts_with_live_status(client, fake_time, adam):
     fake_time.set("2026-11-24T22:47:30Z")
     should_be_live_post = create_discussion_post(
@@ -466,6 +943,7 @@ def test_get_discussion_posts_with_live_status(client, fake_time, adam):
         topics=["Politics"],
         expires_at="2026-11-24T22:48:00Z",
     )
+    fake_time.set("2026-11-24T22:46:59Z")
     create_discussion_post(
         client,
         fake_time,
@@ -473,6 +951,7 @@ def test_get_discussion_posts_with_live_status(client, fake_time, adam):
         topics=["Tech"],
         expires_at="2026-11-24T22:47:00Z",
     )
+    fake_time.set("2026-11-24T22:47:30Z")
 
     response = client.get(
         f"/posts?status=Live", headers=adam.get_auth_headers()
@@ -494,6 +973,7 @@ def test_get_discussion_posts_with_expired_status(client, fake_time, adam):
         topics=["Politics"],
         expires_at="2026-11-24T22:48:00Z",
     )
+    fake_time.set("2026-11-24T22:46:59Z")
     should_be_expired_post = create_discussion_post(
         client,
         fake_time,
@@ -501,6 +981,7 @@ def test_get_discussion_posts_with_expired_status(client, fake_time, adam):
         topics=["Tech"],
         expires_at="2026-11-24T22:47:00Z",
     )
+    fake_time.set("2026-11-24T22:47:30Z")
 
     response = client.get(
         f"/posts?status=Expired", headers=adam.get_auth_headers()
@@ -520,6 +1001,39 @@ def test_get_discussion_posts_with_invalid_status(client, adam):
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Invalid status: 'Draft'"
+
+
+def test_get_discussion_posts_with_no_status_filter(client, fake_time, adam):
+    fake_time.set("2026-11-24T22:47:30Z")
+    should_be_live_post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Politics"],
+        expires_at="2026-11-24T22:48:00Z",
+    )
+    fake_time.set("2026-11-24T22:46:59Z")
+    should_be_expired_post = create_discussion_post(
+        client,
+        fake_time,
+        adam,
+        topics=["Tech"],
+        expires_at="2026-11-24T22:47:00Z",
+    )
+    fake_time.set("2026-11-24T22:47:30Z")
+
+    response = client.get(f"/posts", headers=adam.get_auth_headers())
+
+    assert response.status_code == 200
+    posts = response.json()
+    assert len(posts) == 2
+    assert (
+        posts[0]["id"] == should_be_expired_post["id"]
+        and posts[1]["id"] == should_be_live_post["id"]
+    ) or (
+        posts[0]["id"] == should_be_live_post["id"]
+        and posts[1]["id"] == should_be_expired_post["id"]
+    )
 
 
 def test_get_most_active_discussion_post(client, fake_time, adam, eve, cain):

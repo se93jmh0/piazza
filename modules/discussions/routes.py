@@ -41,6 +41,11 @@ def create_discussion_post(
             )
         topic_ids.append(topic_id)
 
+    if post.expires_at <= current_time:
+        raise HTTPException(
+            status_code=422, detail="Post has already expired!"
+        )
+
     db_post = models.DiscussionPost(
         author_id=current_user.id,
         created_at=current_time,
@@ -85,6 +90,14 @@ def add_discussion_post_comment(
     if db_post == None:
         raise HTTPException(
             status_code=404, detail=f"Unknown post ID: {post_id}"
+        )
+    # Unfortunately TZ info is lost.  For reasons.
+    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
+    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
+    if db_post.expires_at <= current_time:
+        expired = db_post.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+        raise HTTPException(
+            status_code=409, detail=f"Post expired at {expired}"
         )
 
     db_comment = models.DiscussionPostComment(
@@ -143,8 +156,10 @@ def react_to_discussion_post(
     )
     if reaction.value == "like":
         db_reaction.like = 1
+        db_reaction.dislike = 0
     elif reaction.value == "dislike":
         db_reaction.dislike = 1
+        db_reaction.like = 0
     else:
         raise HTTPException(
             status_code=422, detail=f"Invalid reaction: '{reaction.value}'"

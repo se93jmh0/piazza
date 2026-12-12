@@ -1,12 +1,16 @@
 """Piazza's discussions-related Pydantic-based API schemas."""
 
 from datetime import datetime
-from typing import cast
+from typing import Annotated, cast
 
+from annotated_types import MinLen
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     Field,
+    StringConstraints,
     ValidationInfo,
+    conlist,
     model_validator,
 )
 from typing_extensions import Self
@@ -17,10 +21,14 @@ from . import models
 class DiscussionPostCreate(BaseModel):
     """Create a discussion post."""
 
-    title: str
-    body: str
-    expires_at: datetime
-    topics: list[str]
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1)
+    ]
+    body: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1)
+    ]
+    expires_at: AwareDatetime
+    topics: Annotated[list[str], MinLen(1)]
 
 
 class DiscussionPost(BaseModel):
@@ -63,7 +71,9 @@ class DiscussionPost(BaseModel):
 class DiscussionPostCommentAdd(BaseModel):
     """Add a comment on a discussion post."""
 
-    body: str
+    body: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1)
+    ]
 
 
 class DiscussionPostComment(BaseModel):
