@@ -347,3 +347,13 @@ Mostly it was that I'd forgotten to dispose of the engine in
 `test_topis_registry.py`.  But also there was a tricky case where I was somewhat
 abusing the `client` fixture in `test_get_current_user_unknown_subject`.  Fixed
 by embracing `unittest`'s mocks magics.
+
+
+## 2026-12-14
+
+https://docs.sqlalchemy.org/en/21/orm/mapping_styles.html#mapped-class-load-events
+
+
+### AI
+
+Not used.

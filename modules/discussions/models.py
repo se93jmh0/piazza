@@ -1,9 +1,16 @@
 """Piazza's discussions-related SQLAlchemy database models."""
 
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Iterable
 
-from sqlalchemy import DateTime, Integer, String, select
-from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy import DateTime, Integer, String, event, select
+from sqlalchemy.orm import (
+    Mapped,
+    QueryContext,
+    column_property,
+    mapped_column,
+    relationship,
+)
 from sqlalchemy.schema import ForeignKey, PrimaryKeyConstraint
 from sqlalchemy.sql.expression import func
 
@@ -64,6 +71,21 @@ class DiscussionPost(Base):
         .where(DiscussionPostReaction.post_id == id)
         .scalar_subquery()
     )
+
+
+# Because <https://github.com/sqlalchemy/sqlalchemy/issues/1985>.
+@event.listens_for(DiscussionPost, "load")
+@event.listens_for(DiscussionPost, "refresh")
+@event.listens_for(DiscussionPost, "refresh_flush")
+def fix_DiscussionPost_datetimes(
+    target: DiscussionPost,
+    context: QueryContext,
+    attrs: Iterable[str] | None = None,
+) -> None:
+    """Fix up db deserialized datetimes to be UTC."""
+
+    target.created_at = target.created_at.replace(tzinfo=timezone.utc)
+    target.expires_at = target.expires_at.replace(tzinfo=timezone.utc)
 
 
 class DiscussionTopic(Base):
