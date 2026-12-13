@@ -1,7 +1,5 @@
 from fastapi.testclient import TestClient
 
-from application import create_app
-
 
 def test_home(client):
     response = client.get("/")

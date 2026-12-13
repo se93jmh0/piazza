@@ -323,3 +323,27 @@ I got the following:
 ### AI
 
 Not used.
+
+
+## 2026-12-13
+
+Fixed some validation corners and added a boatload of new tests after rereading
+the Piazza assignment instructions.  I really think we're done now in terms of
+correctness.
+
+Also, with a nod to Claude, figured out why I was seeing warnings due to
+`sqlite3.Connection` objects.
+
+### AI
+
+Got some helpful pointers from Claude Opus 5.5 for why this was somewhat
+randomly appearing during the coverage-enabled `pytest` run:
+
+    /home/jhorns01/Uni/BBK/DataAnalyticsAndAI/AdvancedCloudComputing/piazza/.venv/lib/python3.14/site-packages/_pytest/unraisableexception.py:33: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x759b27268f40>
+      gc.collect()
+    ResourceWarning: Enable tracemalloc to get the object allocation traceback
+
+Mostly it was that I'd forgotten to dispose of the engine in
+`test_topis_registry.py`.  But also there was a tricky case where I was somewhat
+abusing the `client` fixture in `test_get_current_user_unknown_subject`.  Fixed
+by embracing `unittest`'s mocks magics.

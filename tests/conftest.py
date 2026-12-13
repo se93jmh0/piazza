@@ -42,30 +42,46 @@ def fake_time():
 
 
 @pytest.fixture
-def client(tmp_path, session_frobbers, fake_time):
-    """Use this fixture for FastAPI integration tests that use a temporary,
-    throwaway, database."""
+def app_factory(tmp_path, session_frobbers, fake_time):
+    """Use this fixture directly for the ability to create multiple
+    applications during the lifetime of a single test."""
 
     engine = create_sqlite_engine(tmp_path / "piazza-test.db")
     sessions = sessionmaker(bind=engine)
+    apps = []
 
-    TopicsRegistry._reset()
-    app = create_app(engine)
+    def make_app():
+        TopicsRegistry._reset()
+        app = create_app(engine)
 
-    def override_db():
-        with sessions() as session:
-            for frob in session_frobbers:
-                frob(session)
-            yield session
+        def override_db():
+            with sessions() as session:
+                for frob in session_frobbers:
+                    frob(session)
+                yield session
 
-    def override_current_time():
-        return fake_time.time
+        def override_current_time():
+            return fake_time.time
 
-    app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_current_time] = override_current_time
-    try:
-        with TestClient(app) as test_client:
-            yield test_client
-    finally:
+        app.dependency_overrides[get_db] = override_db
+        app.dependency_overrides[get_current_time] = override_current_time
+
+        apps.append(app)
+
+        return app
+
+    yield make_app
+
+    for app in apps:
         app.dependency_overrides.clear()
-        engine.dispose()
+
+    engine.dispose()
+
+
+@pytest.fixture
+def client(app_factory):
+    """Use this fixture for FastAPI integration tests that use a temporary,
+    throwaway, database."""
+
+    with TestClient(app_factory()) as test_client:
+        yield test_client

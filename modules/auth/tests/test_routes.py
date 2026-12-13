@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 from sqlalchemy.exc import IntegrityError
 
-from tests.conftest import client, fake_time, session_frobbers
+from tests.conftest import app_factory, client, fake_time, session_frobbers
 
 
 def test_register_happy_path(client):
@@ -76,6 +76,8 @@ def test_login_happy_path(client):
     )
 
     assert response.status_code == 200
+    assert len(response.json()["access_token"]) > 0
+    assert response.json()["token_type"] == "bearer"
 
 
 def test_login_unknown_user(client):
