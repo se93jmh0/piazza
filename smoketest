@@ -6,11 +6,24 @@ set -euo pipefail
 PIAZZA_SMOKETEST_PORT="${PIAZZA_SMOKETEST_PORT:-8000}"
 
 
+if [ $# -gt 0 ]
+then
+    launch_uvicorn=0
+    piazza_api_root="$1"
+else
+    launch_uvicorn=1
+    piazza_api_root="http://localhost:$PIAZZA_SMOKETEST_PORT"
+fi
+
+
 smoketest_success=0
 tmpdir="$(mktemp --directory piazza-smoketest.XXXXXXXX)"
 on_exit() {
-    kill -SIGINT %1
-    wait
+    if [ "$launch_uvicorn" -eq "1" ]
+    then
+        kill -SIGINT %1
+        wait
+    fi
 
     if [ "$smoketest_success" -eq "1" ]
     then
@@ -27,104 +40,99 @@ export JWT_SECRET="0123456789ABCDEFFEDCBA9876543210"
 export DATABASE_PATH="$tmpdir/piazza.db"
 
 
-do_curl() {
+call_piazza_api() {
     local method="$1"
-    local uri="$2"
-    local body="${3:-}"
-    local jwt="${4:-}"
+    local pathquery="$2"
+    local jwt="${3:-}"
+    local body="${4:-}"
 
-    unset do_curl_response
-    do_curl_response=$(curl \
+    echo -n "$method $pathquery : "
+    unset piazza_response
+    piazza_response=$(curl \
         --silent --trace-ascii $tmpdir/curl.trace --fail-with-body \
         --request "$method" \
         --header "Authorization: Bearer $jwt" \
         --header "Content-Type: application/json" \
         --data "$body" \
-        "$uri" 2>$tmpdir/curl.stderr)
+        "$piazza_api_root$pathquery" 2>$tmpdir/curl.stderr)
+    sed -ne "s|^0000: HTTP/1.1 ||p" $tmpdir/curl.trace
 }
 
 
-uvicorn_stdout="${tmpdir}/uvicorn.stdout"
-uvicorn_stderr="${tmpdir}/uvicorn.stderr"
-uvicorn main:app --port $PIAZZA_SMOKETEST_PORT \
-    >$uvicorn_stdout 2>$uvicorn_stderr &
-while ! grep --quiet "Uvicorn running" $uvicorn_stderr
-do
-    sleep 1
-done
+if [ "$launch_uvicorn" -eq "1" ]
+then
+    uvicorn_stdout="${tmpdir}/uvicorn.stdout"
+    uvicorn_stderr="${tmpdir}/uvicorn.stderr"
+    uvicorn main:app --port $PIAZZA_SMOKETEST_PORT \
+        >$uvicorn_stdout 2>$uvicorn_stderr &
+    while ! grep --quiet "Uvicorn running" $uvicorn_stderr
+    do
+        sleep 1
+    done
+fi
 
 
 # Register user.
-do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/register" \
+call_piazza_api "POST" "/auth/register" "" \
     '{ "email": "jhorns01@student.bbk.ac.uk", "password": "123456" }'
 
 # Log user in.
-do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/login" \
+call_piazza_api "POST" "/auth/login" "" \
     '{ "email": "jhorns01@student.bbk.ac.uk", "password": "123456" }'
-jwt="$(echo $do_curl_response | jq --raw-output '.access_token')"
+jwt="$(echo $piazza_response | jq --raw-output '.access_token')"
 
 # Register another user.
-do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/register" \
+call_piazza_api "POST" "/auth/register" "" \
     '{ "email": "notjhorns01@student.bbk.ac.uk", "password": "123456" }'
 
 # Log another user in.
-do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/login" \
+call_piazza_api "POST" "/auth/login" "" \
     '{ "email": "notjhorns01@student.bbk.ac.uk", "password": "123456" }'
-other_jwt="$(echo $do_curl_response | jq --raw-output '.access_token')"
+other_jwt="$(echo $piazza_response | jq --raw-output '.access_token')"
 
 # Hiya! &:D
-do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/auth/hiya" "" "$jwt"
+call_piazza_api "GET" "/auth/hiya" "$jwt"
 
 # Create a discussion post.
-do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts" \
+call_piazza_api "POST" "/posts" "$jwt" \
     "{
         \"title\": \"foo\",
         \"body\": \"bar\",
         \"expires_at\": \"$(date --iso-8601=seconds --date +1week)\",
         \"topics\": [\"Tech\"]
-    }" "$jwt"
-post_id="$(echo $do_curl_response | jq --raw-output '.id')"
+    }"
+post_id="$(echo $piazza_response | jq --raw-output '.id')"
 
 # Add a comment to discussion post.
-do_curl "POST" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts/$post_id/comments" \
-    '{ "body": "frob" }' "$jwt"
+call_piazza_api "POST" "/posts/$post_id/comments" "$jwt" \
+    '{ "body": "frob" }'
 
 # React to discussion post.
-do_curl "PUT" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts/$post_id/reaction" \
-    '{ "value": "like" }' "$other_jwt"
+call_piazza_api "PUT" "/posts/$post_id/reaction" "$other_jwt" \
+    '{ "value": "like" }'
 
 # Get discussion post.
-do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts/$post_id" "" "$jwt"
-echo $do_curl_response | jq
+call_piazza_api "GET" "/posts/$post_id" "$jwt"
 
 # Get all posts.
-do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts" "" "$jwt"
-echo $do_curl_response | jq
+call_piazza_api "GET" "/posts" "$jwt"
 
 # Get all Tech posts.
-do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts?topic=Tech" "" \
-    "$jwt"
-echo $do_curl_response | jq
+call_piazza_api "GET" "/posts?topic=Tech" "$jwt"
 
 # Get all live posts.
-do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/posts?status=Live" "" \
-    "$jwt"
-echo $do_curl_response | jq
+call_piazza_api "GET" "/posts?status=Live" "$jwt"
 
 # Get all live, Tech posts.
-do_curl "GET" \
-    "http://localhost:$PIAZZA_SMOKETEST_PORT/posts?status=Live&topic=Tech" \
-    "" "$jwt"
-echo $do_curl_response | jq
+call_piazza_api "GET" "/posts?status=Live&topic=Tech" "$jwt"
 
 # Get most-active Tech post.
-do_curl "GET" \
-    "http://localhost:$PIAZZA_SMOKETEST_PORT/topics/Tech/most-active" "" "$jwt"
-echo $do_curl_response | jq
+call_piazza_api "GET" "/topics/Tech/most-active" "$jwt"
 
 # Check health.
-do_curl "GET" "http://localhost:$PIAZZA_SMOKETEST_PORT/health"
+call_piazza_api "GET" "/health"
+echo $piazza_response
 
 
-echo "Piazza Smoketest Succeeded! &:)"
+echo -e "\nPiazza Smoketest Succeeded! &:)"
 smoketest_success=1
