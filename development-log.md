@@ -323,3 +323,15 @@ I got the following:
 ### AI
 
 Not used.
+
+
+## 2026-12-13
+
+
+### AI
+
+Got some helpful pointers from Claude Opus 5.5 for:
+
+/home/jhorns01/Uni/BBK/DataAnalyticsAndAI/AdvancedCloudComputing/piazza/.venv/lib/python3.14/site-packages/_pytest/unraisableexception.py:33: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x759b27268f40>
+  gc.collect()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback

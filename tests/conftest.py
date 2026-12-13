@@ -43,6 +43,9 @@ def fake_time():
 
 @pytest.fixture
 def app_factory(tmp_path, session_frobbers, fake_time):
+    """Use this fixture directly for the ability to create multiple
+    applications during the lifetime of a single test."""
+
     engine = create_sqlite_engine(tmp_path / "piazza-test.db")
     sessions = sessionmaker(bind=engine)
     apps = []
@@ -79,5 +82,6 @@ def app_factory(tmp_path, session_frobbers, fake_time):
 def client(app_factory):
     """Use this fixture for FastAPI integration tests that use a temporary,
     throwaway, database."""
+
     with TestClient(app_factory()) as test_client:
         yield test_client

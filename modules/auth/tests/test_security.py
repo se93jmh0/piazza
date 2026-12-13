@@ -94,16 +94,20 @@ def test_get_current_user_expired_jwt():
     assert exc_info.value.status_code == 401
 
 
-def test_get_current_user_unknown_subject(client):
+def test_get_current_user_unknown_subject():
     credentials = create_autospec(
         HTTPAuthorizationCredentials, spec_set=False, instance=True
     )
     credentials.credentials = create_access_token(
         {"sub": "donotreply@example.com"}
     )
-    overridden_get_db = client.app.dependency_overrides[get_db]
+    session = create_autospec(Session, spec_set=True, instance=True)
+    mock_user = create_autospec(models.User, spec_set=True, instance=True)
+    mock_user.email = "user@example.com"
+    session.query.return_value.filter.return_value.first.return_value = None
 
     with pytest.raises(HTTPException) as exc_info:
-        user = get_current_user(credentials, next(overridden_get_db()))
+        user = get_current_user(credentials, session)
 
     assert exc_info.value.status_code == 401
+    assert "User not found" in str(exc_info)

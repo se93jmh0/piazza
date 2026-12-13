@@ -17,6 +17,7 @@ def test_db(tmp_path):
     database.Base.metadata.create_all(bind=engine)
     with Session(engine) as session:
         yield session
+    engine.dispose()
 
 
 @pytest.mark.parametrize("topic", ["Politics", "Health", "Sport", "Tech"])
