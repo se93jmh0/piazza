@@ -1,9 +1,16 @@
 """Piazza's discussions-related SQLAlchemy database models."""
 
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Iterable
 
-from sqlalchemy import DateTime, Integer, String, select
-from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy import DateTime, Integer, String, event, select
+from sqlalchemy.orm import (
+    Mapped,
+    QueryContext,
+    column_property,
+    mapped_column,
+    relationship,
+)
 from sqlalchemy.schema import ForeignKey, PrimaryKeyConstraint
 from sqlalchemy.sql.expression import func
 
@@ -66,6 +73,21 @@ class DiscussionPost(Base):
     )
 
 
+# Because <https://github.com/sqlalchemy/sqlalchemy/issues/1985>.
+@event.listens_for(DiscussionPost, "load")
+@event.listens_for(DiscussionPost, "refresh")
+@event.listens_for(DiscussionPost, "refresh_flush")
+def fix_DiscussionPost_datetimes(
+    target: DiscussionPost,
+    context: QueryContext,
+    attrs: Iterable[str] | None = None,
+) -> None:
+    """Fix up db deserialized DiscussionPost datetimes to be UTC."""
+
+    target.created_at = target.created_at.replace(tzinfo=timezone.utc)
+    target.expires_at = target.expires_at.replace(tzinfo=timezone.utc)
+
+
 class DiscussionTopic(Base):
     """A Piazza discussion topic."""
 
@@ -112,3 +134,17 @@ class DiscussionPostComment(Base):
     discussion_post: Mapped[DiscussionPostComment] = relationship(
         DiscussionPost, back_populates="comments"
     )
+
+
+# Because <https://github.com/sqlalchemy/sqlalchemy/issues/1985>.
+@event.listens_for(DiscussionPostComment, "load")
+@event.listens_for(DiscussionPostComment, "refresh")
+@event.listens_for(DiscussionPostComment, "refresh_flush")
+def fix_DiscussionPost_datetimes(
+    target: DiscussionPostComment,
+    context: QueryContext,
+    attrs: Iterable[str] | None = None,
+) -> None:
+    """Fix up db deserialized DiscussionPostComment datetimes to be UTC."""
+
+    target.created_at = target.created_at.replace(tzinfo=timezone.utc)

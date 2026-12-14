@@ -65,10 +65,6 @@ def create_discussion_post(
     except SQLAlchemyError as err:
         raise HTTPException(status_code=500, detail=str(err))
 
-    # Unfortunately TZ info is clobbered by the Session.refresh().
-    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
-    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
-
     return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
 
@@ -91,9 +87,6 @@ def add_discussion_post_comment(
         raise HTTPException(
             status_code=404, detail=f"Unknown post ID: {post_id}"
         )
-    # Unfortunately TZ info is lost.  For reasons.
-    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
-    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
     if db_post.expires_at <= current_time:
         expired = db_post.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         raise HTTPException(
@@ -111,9 +104,6 @@ def add_discussion_post_comment(
         db.commit()
     except SQLAlchemyError as err:
         raise HTTPException(status_code=500, detail=str(err))
-
-    # Unfortunately TZ info is clobbered by the Session.refresh().
-    db_comment.created_at = db_comment.created_at.replace(tzinfo=timezone.utc)
 
     return db_comment
 
@@ -137,9 +127,6 @@ def react_to_discussion_post(
         raise HTTPException(
             status_code=404, detail=f"Unknown post ID: {post_id}"
         )
-    # Unfortunately TZ info is lost.  For reasons.
-    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
-    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
     if db_post.expires_at <= current_time:
         expired = db_post.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         raise HTTPException(
@@ -205,10 +192,6 @@ def get_discussion_post(
     except SQLAlchemyError as err:
         raise HTTPException(status_code=500, detail=str(err))
 
-    # Unfortunately TZ info is lost.  For reasons.
-    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
-    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
-
     return schemas.DiscussionPost.create_from_db_model(db_post, current_time)
 
 
@@ -249,15 +232,10 @@ def get_discussion_posts(
     except SQLAlchemyError as err:
         raise HTTPException(status_code=500, detail=str(err))
 
-    posts = []
-    for db_post in db_posts:
-        # Unfortunately TZ info is lost.  For reasons.
-        db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
-        db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
-        posts.append(
-            schemas.DiscussionPost.create_from_db_model(db_post, current_time)
-        )
-    return posts
+    return [
+        schemas.DiscussionPost.create_from_db_model(db_post, current_time)
+        for db_post in db_posts
+    ]
 
 
 @router.get(
@@ -294,11 +272,9 @@ def get_most_active_discussion_post(
     except SQLAlchemyError as err:
         raise HTTPException(status_code=500, detail=str(err))
 
+    # https://github.com/warestack/cc/blob/main/assignment/02-application-requirements.md
+    # > Return an empty list when no live posts exist in the requested topic.
     if not db_post:
         return []
-
-    # Unfortunately TZ info is clobbered by the Session.refresh().
-    db_post.created_at = db_post.created_at.replace(tzinfo=timezone.utc)
-    db_post.expires_at = db_post.expires_at.replace(tzinfo=timezone.utc)
 
     return [schemas.DiscussionPost.create_from_db_model(db_post, current_time)]
