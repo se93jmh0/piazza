@@ -360,3 +360,12 @@ https://docs.sqlalchemy.org/en/21/orm/mapping_styles.html#mapped-class-load-even
 ### AI
 
 Not used.
+
+
+# 2026-12-14 part II
+
+Added containerization instructions (and fixed broken `.env.example`).
+
+### AI
+
+Not used.

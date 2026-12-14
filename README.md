@@ -61,3 +61,23 @@ activated and then simply execute the following in the Piazza project directory:
 There are also some bonus smoke tests available; simply:
 
     ./smoketest
+
+## Containerization
+
+To build a Docker image, do the following in the Piazza project directory:
+
+    docker build -t piazza:1 .
+
+The version corresponding to commit `1f393910d5729a4718e91d4bb652e538453f627d`
+has been built and uploaded to Docker Hub as
+https://hub.docker.com/repository/docker/se93jmh0/piazza/tags/1/sha256-2b5b7f3f65ba95e6c1025355343668e09bd926b2b8fdf33ed50543956b7f0b24.
+To run this version, use the following command:
+
+    docker run -d --name piazza \
+        -p 80:8000 \
+        --env-file .env \
+        --mount type=volume,source=piazza-data,target=/data \
+        se93jmh0/piazza:1
+
+Note that this relies on the volume `piazza-data` to provide persistence.  An
+example `.env` file is also provided as [.env.example](.env.example).
