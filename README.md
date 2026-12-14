@@ -81,3 +81,17 @@ To run this version, use the following command:
 
 Note that this relies on the volume `piazza-data` to provide persistence.  An
 example `.env` file is also provided as [.env.example](.env.example).
+
+## Kubernetes
+
+### Deployment
+
+    kubectl apply -f k8s/
+    kubectl rollout status deployment/piazza --timeout=10m
+    kubectl set env deployment/piazza JWT_SECRET=0123456789ABCDEFFEDCBA9876543210
+    kubectl set env deployment/piazza DATABASE_PATH=/tmp/piazza.db
+
+### Cleanup
+
+    kubectl delete service piazza --wait=true --timeout=10m
+    kubectl get services

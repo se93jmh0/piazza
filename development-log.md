@@ -369,3 +369,12 @@ Added containerization instructions (and fixed broken `.env.example`).
 ### AI
 
 Not used.
+
+
+# 2026-12-14 part III
+
+Initial work on supporting Kubernetes.
+
+### AI
+
+Used Claude Opus 5.5 to help me debug why my K8s deployment wasn't working.
